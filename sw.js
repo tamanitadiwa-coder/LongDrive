@@ -3,11 +3,12 @@
 // On first visit every core file is downloaded into a cache. After that
 // the game loads from the cache, so it works with no connection.
 //
-// RELEASE RULE: whenever ANY file changes, bump CACHE_VERSION below.
+// RELEASE RULE: whenever ANY file changes, bump CACHE_VERSION below,
+// the version in js/config.js, and every ?v= in index.html (all must match).
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'longdrive-v0.1.2';
+const CACHE_VERSION = 'longdrive-v0.1.3';
 
 const CORE_FILES = [
   './',

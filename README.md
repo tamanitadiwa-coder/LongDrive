@@ -55,7 +55,12 @@ The debug tools are test aids only. They are not game graphics.
 
 ## Releasing
 
-1. Bump `CACHE_VERSION` in `sw.js` and `version` in `js/config.js`.
+1. Bump the version in **three places**, all to the same number:
+   - `version` in `js/config.js`
+   - `CACHE_VERSION` in `sw.js`
+   - every `?v=` in `index.html` (the stylesheet link, the import map, and `expected` in the loader)
+
+   This stops phones from mixing a new page with old cached code. If they don't match, the page shows a "Version mismatch" message.
 2. If you added a file, add it to `CORE_FILES` in `sw.js`.
 3. Commit and push to `main`. GitHub Pages redeploys automatically.
 

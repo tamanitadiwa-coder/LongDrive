@@ -181,7 +181,7 @@ function boot() {
   });
   state.go(STATES.READY);
   loop.start();
-  window.__LONGDRIVE_BOOTED__ = true; // tells the start-up safety net we're running
+  window.__LONGDRIVE_BOOTED__ = CONFIG.version; // tells the loader which version is running
 }
 
 boot();

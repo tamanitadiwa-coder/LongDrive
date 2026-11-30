@@ -3,7 +3,7 @@
 // through the code. Gameplay values are added in Stage 3.
 
 export const CONFIG = Object.freeze({
-  version: '0.1.2',
+  version: '0.1.3',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
