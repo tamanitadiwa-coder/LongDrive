@@ -1,4 +1,5 @@
-"""Generates LongDrive's original SVG art (vehicles + scenery).
+"""Generates LongDrive's original scenery art (palms, rocks, bushes, trees).
+Vehicles live in tools/gen-vehicles.py.
 
 Vehicles are top-down, front pointing UP. Body colour is the token
 {{BODY}} so the game can recolour one file into many paint colours.
@@ -137,39 +138,6 @@ def car(name, w, l, *, ws=(0.25, 0.39), roof=(0.39, 0.66), rw=(0.66, 0.77), nose
     parts.append(extras)
     open(f'{OUT}/vehicles/{name}.svg', 'w').write(svg(w, l, '\n'.join(parts)))
 
-# Units: 1 unit = 2 cm. width 100 = 2.0 m.
-car('hatch', 88, 200, ws=(0.24, 0.40), roof=(0.40, 0.72), rw=(0.72, 0.82), tail=0.05, nose=0.08)
-car('sedan', 92, 232, ws=(0.27, 0.40), roof=(0.40, 0.64), rw=(0.64, 0.76))
-car('coupe', 96, 226, ws=(0.31, 0.45), roof=(0.45, 0.64), rw=(0.64, 0.75), bulge=2.2, roof_w=0.74, ws_w=(0.64, 0.82), rw_w=(0.78, 0.62))
-car('suv', 98, 240, ws=(0.22, 0.33), roof=(0.33, 0.76), rw=(0.76, 0.84), tail=0.04, nose=0.06, roof_w=0.84,
-    extras='<rect x="13" y="82" width="2.4" height="96" rx="1.2" fill="#111" fill-opacity=".55"/><rect x="82.6" y="82" width="2.4" height="96" rx="1.2" fill="#111" fill-opacity=".55"/>')
-car('van', 100, 262, ws=(0.12, 0.22), roof=(0.22, 0.97), rw=(0.97, 0.975), tail=0.025, nose=0.05, roof_w=0.90, ws_w=(0.74, 0.90), rw_w=(0.9, 0.9), bulge=0.6,
-    extras='<g stroke="#000" stroke-opacity=".16" stroke-width=".8"><line x1="10" y1="110" x2="90" y2="110"/><line x1="10" y1="170" x2="90" y2="170"/><line x1="10" y1="225" x2="90" y2="225"/></g>')
-# Player: wide sports car, graphite roof + glass, thin lime spine stripe (LongDrive accent).
-car('player', 98, 228, ws=(0.33, 0.47), roof=(0.47, 0.63), rw=(0.63, 0.73), bulge=2.6, roof_w=0.70, ws_w=(0.62, 0.80), rw_w=(0.74, 0.58),
-    nose=0.09, tail=0.07, stripe=(3.2, '#c6ff00'), roof_fill='#1b1e22')
-
-# Box truck: cab in {{BODY}} at the front, cargo box neutral.
-def truck():
-    w, l = 116, 400
-    c = w / 2
-    cab_l = 98
-    cab = body_path(w - 6, cab_l + 30, 0.10, 0.02, 0.6)
-    parts = [f'<g transform="translate(3,0)"><path d="{cab}" fill="{{{{BODY}}}}"/><path d="{cab}" fill="url(#shadeX)"/>'
-             f'<path d="{trap((w-6)/2, 14, 34, (w-6)*0.78, (w-6)*0.86, 3)}" fill="url(#glass)"/></g>']
-    box_y = cab_l - 6
-    parts.append(f'<rect x="0" y="{box_y}" width="{w}" height="{l-box_y}" rx="3" fill="#d9dcdf"/>')
-    parts.append(f'<rect x="0" y="{box_y}" width="{w}" height="{l-box_y}" rx="3" fill="url(#shadeX)"/>')
-    for i in range(1, 9):
-        y = box_y + i * (l - box_y) / 9
-        parts.append(f'<line x1="3" y1="{f(y)}" x2="{w-3}" y2="{f(y)}" stroke="#000" stroke-opacity=".10" stroke-width="1"/>')
-    parts.append(f'<rect x="0" y="{box_y}" width="{w}" height="{l-box_y}" rx="3" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="1"/>')
-    for sx in (-1, 1):
-        x0 = c + sx * (w / 2 - 9)
-        parts.append(f'<rect x="{f(x0-6)}" y="{l-5}" width="12" height="4" rx="1.5" fill="#d0141e"/>')
-    open(f'{OUT}/vehicles/truck.svg', 'w').write(svg(w, l, '\n'.join(parts)))
-truck()
-
 # ---------------- Scenery (top-down) ----------------
 def palm(name, seed, fronds=9, r=60):
     rnd = random.Random(seed)
@@ -243,4 +211,4 @@ rock('rock-a', 5)
 rock('rock-b', 9)
 bush('bush-a', 4)
 bush('tree-a', 12, '#16301a', '#244a26', '#3d6a34')
-print('ok', sorted(os.listdir(f'{OUT}/vehicles')), sorted(os.listdir(f'{OUT}/scenery')))
+print('scenery written:', sorted(os.listdir(f'{OUT}/scenery')))

@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2: first playable release (v0.2.0).
+**Status:** Stage 2.1: vehicle redesign (v0.2.1).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -103,9 +103,10 @@ js/game/scoring.js      distance, near misses, combos
 js/game/assets.js       SVG art → ready-to-draw images
 js/game/rng.js          seeded random numbers
 js/ui/hud.js            HUD, start / pause / game-over screens
-assets/vehicles/        original top-down vehicle art (SVG)
+assets/vehicles/        original vehicle art (SVG): layered paint, glass, lights, wheels, rear face
 assets/scenery/         palms, rocks, bushes, trees (SVG)
 assets/fonts/           Saira (SIL Open Font License, see OFL.txt)
 assets/icons/           app icons
-tools/gen-art.py        regenerates the SVG art: python tools/gen-art.py assets
+tools/gen-vehicles.py   regenerates the vehicle art: python tools/gen-vehicles.py assets
+tools/gen-scenery.py    regenerates the scenery art: python tools/gen-scenery.py assets
 ```

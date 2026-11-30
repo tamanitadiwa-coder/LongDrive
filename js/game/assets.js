@@ -59,6 +59,18 @@ function makeShadow(wM, lM) {
   return { img: c, wM: wM + pad * 2, lM: lM + pad * 2 };
 }
 
+function makeVehicleShadow(sprite, wM, lM) {
+  const ppm = 3.5; // very low resolution → drawn enlarged it becomes a soft blur
+  const pad = 0.8;
+  const c = canvas((wM + pad * 2) * ppm, (lM + pad * 2) * ppm);
+  const g = c.getContext('2d');
+  g.drawImage(sprite, pad * ppm, pad * ppm, wM * ppm, lM * ppm);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, c.width, c.height);
+  return { img: c, wM: wM + pad * 2, lM: lM + pad * 2 };
+}
+
 // Silhouette of an image at low resolution → soft shadow for palms/trees.
 function makeSilhouette(img, size) {
   const c = canvas(size, size);
@@ -122,6 +134,14 @@ export async function loadAssets({ version, pxPerMetre }) {
   });
 
   await Promise.all(jobs);
+
+  // Grounding: a soft, car-shaped sun shadow made from each vehicle's own
+  // silhouette, plus a tight contact shadow under the body.
+  for (const type of vehicleTypes) {
+    const v = vehicles[type];
+    v.contact = v.shadow;
+    v.shadow = makeVehicleShadow(v.sprites[v.colors[0]], v.wM, v.lM);
+  }
 
   // Motion streak (behind the player car): vertical fade, white.
   const streak = canvas(4, 64);

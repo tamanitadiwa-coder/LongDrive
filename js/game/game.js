@@ -33,7 +33,7 @@ export function createGame(assets) {
   traffic.setColors(colors);
 
   const g = {
-    view, player, traffic, scoring, env,
+    view, player, traffic, scoring, env, assets,
     mode: 'attract',   // attract | run | crash | over
     dist: 0, prevDist: 0,
     speed: pcfg.attractSpeed,
@@ -220,15 +220,24 @@ export function createGame(assets) {
     }
   }
 
+  // Two layers ground each vehicle: a tight, dark contact shadow right
+  // under the body and a soft car-shaped sun shadow cast to the lower right.
   function drawShadow(ctx, rec, lat, d) {
-    const s = rec.shadow;
-    const dd = d - 0.5;
     const K = view.K;
-    const p = K / (K + dd);
-    const x = view.W * 0.5 + (lat + 0.38) * view.pxPerM * p;
-    const h = s.lM * ((view.Yp - view.Yh) / K) * Math.pow(p, LEN_EXP);
-    const w = s.wM * view.pxPerM * p;
-    ctx.drawImage(s.img, x - w / 2, view.y(dd) - h / 2, w, h);
+    const ky = (view.Yp - view.Yh) / K;
+    let s = rec.contact;
+    let p = K / (K + d);
+    let h = s.lM * ky * Math.pow(p, LEN_EXP);
+    let w = s.wM * view.pxPerM * p;
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(s.img, view.W * 0.5 + lat * view.pxPerM * p - w / 2, view.y(d) - h / 2, w, h);
+    s = rec.shadow;
+    const dd = d - 0.35;
+    p = K / (K + dd);
+    h = s.lM * ky * Math.pow(p, LEN_EXP);
+    w = s.wM * view.pxPerM * p;
+    ctx.globalAlpha = 0.34;
+    ctx.drawImage(s.img, view.W * 0.5 + (lat + 0.32) * view.pxPerM * p - w / 2, view.y(dd) - h / 2, w, h);
   }
 
   function hitbox(ctx, lat, d, w, l, color) {
@@ -263,7 +272,6 @@ export function createGame(assets) {
     cars.sort(byZDesc);
 
     // Shadows under every vehicle
-    ctx.globalAlpha = 0.5;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
       const d = c.prevZ + (c.z - c.prevZ) * alpha - rDist;
