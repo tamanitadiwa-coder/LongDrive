@@ -1,6 +1,6 @@
 {
-  "name": "DRIVE",
-  "short_name": "DRIVE",
+  "name": "LongDrive",
+  "short_name": "LongDrive",
   "description": "A premium three-lane arcade racer by TAMANY.TECH.",
   "id": "./",
   "start_url": "./",

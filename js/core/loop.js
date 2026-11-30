@@ -1,4 +1,4 @@
-// DRIVE — fixed-timestep game loop.
+// LongDrive — fixed-timestep game loop.
 //
 // The simulation always advances in identical steps (1/60 s), no matter
 // whether the screen refreshes at 30, 60 or 120 Hz. This keeps movement

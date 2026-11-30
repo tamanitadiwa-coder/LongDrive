@@ -1,4 +1,4 @@
-// DRIVE — local save data.
+// LongDrive — local save data.
 //
 // Everything is stored on the device in one localStorage entry as small,
 // versioned JSON. No accounts, no server.
@@ -46,7 +46,7 @@ function migrate(saved /* , fromVersion */) {
 
 function probe() {
   try {
-    const k = '__drive_probe__';
+    const k = '__longdrive_probe__';
     localStorage.setItem(k, '1');
     localStorage.removeItem(k);
     return true;

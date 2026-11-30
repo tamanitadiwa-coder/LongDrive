@@ -1,9 +1,9 @@
-// DRIVE — central configuration.
+// LongDrive — central configuration.
 // Every tunable number lives here so balancing never means hunting
 // through the code. Gameplay values are added in Stage 3.
 
 export const CONFIG = Object.freeze({
-  version: '0.1.0',
+  version: '0.1.1',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -31,7 +31,7 @@ export const CONFIG = Object.freeze({
   }),
 
   storage: Object.freeze({
-    key: 'drive.save',
+    key: 'longdrive.save',
     schemaVersion: 1,
   }),
 });

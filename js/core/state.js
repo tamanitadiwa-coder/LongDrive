@@ -1,4 +1,4 @@
-// DRIVE — game state machine.
+// LongDrive — game state machine.
 //
 // The game is always in exactly one of these states. Only the listed
 // transitions are allowed, so impossible situations (e.g. pausing a

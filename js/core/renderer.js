@@ -1,4 +1,4 @@
-// DRIVE — canvas setup.
+// LongDrive — canvas setup.
 //
 // Keeps the canvas pin-sharp on any screen: the drawing buffer is sized
 // to the real device pixels (up to CONFIG.render.maxDpr) while all drawing

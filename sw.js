@@ -1,4 +1,4 @@
-// DRIVE — service worker (offline support).
+// LongDrive — service worker (offline support).
 //
 // On first visit every core file is downloaded into a cache. After that
 // the game loads from the cache, so it works with no connection.
@@ -7,7 +7,7 @@
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'drive-v0.1.0';
+const CACHE_VERSION = 'longdrive-v0.1.1';
 
 const CORE_FILES = [
   './',
@@ -42,7 +42,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('drive-') && k !== CACHE_VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('longdrive-') && k !== CACHE_VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

@@ -1,4 +1,4 @@
-// DRIVE — input system.
+// LongDrive — input system.
 //
 // Turns raw touches, mouse drags and key presses into simple intentions.
 // The game never needs to know which device an intention came from.

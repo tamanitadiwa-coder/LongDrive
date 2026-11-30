@@ -1,4 +1,4 @@
-// DRIVE — entry point. Creates each system and wires them together.
+// LongDrive — entry point. Creates each system and wires them together.
 //
 //   input ──► intentions ──► update (fixed 60 Hz) ──► game state
 //                                    │
@@ -93,7 +93,6 @@ const debug = isDebugEnabled()
       input,
       storage,
       run,
-      lanesCount: CONFIG.lanes.count,
       getSwStatus: () => swStatus,
       getPersist: () => persistStatus,
     })
@@ -101,7 +100,7 @@ const debug = isDebugEnabled()
 
 if (debug) {
   // Handy for testing from a desktop console.
-  window.DRIVE = { CONFIG, state, input, storage, renderer, loop, run, debug };
+  window.LongDrive = { CONFIG, state, input, storage, renderer, loop, run, debug };
 }
 
 // ---------- Lifecycle ----------
