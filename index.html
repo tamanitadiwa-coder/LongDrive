@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>DRIVE</title>
+  <meta name="description" content="DRIVE — a premium three-lane arcade racer by TAMANY.TECH.">
+
+  <!-- Colours of the browser chrome / status bar -->
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+
+  <!-- Home Screen (standalone) behaviour on iPhone -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DRIVE">
+  <meta name="format-detection" content="telephone=no">
+
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <!-- #stage is the portrait play area. It fills a phone screen and
+       becomes a centred portrait column on wide desktop windows. -->
+  <main id="stage" aria-label="DRIVE">
+    <canvas id="view" aria-hidden="true"></canvas>
+    <!-- #ui will hold the HUD and screens from later stages. -->
+    <div id="ui"></div>
+  </main>
+
+  <!-- Shown only on touch devices held in landscape. -->
+  <div id="rotate" role="alert">
+    <p>Rotate to portrait</p>
+  </div>
+
+  <noscript><p class="noscript">DRIVE needs JavaScript enabled.</p></noscript>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
