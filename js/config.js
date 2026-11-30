@@ -1,9 +1,9 @@
 // LongDrive — central configuration.
 // Every tunable number lives here so balancing never means hunting
-// through the code. Gameplay values are added in Stage 3.
+// through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.1.3',
+  version: '0.2.0',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -12,7 +12,9 @@ export const CONFIG = Object.freeze({
   }),
 
   render: Object.freeze({
-    maxDpr: 3,           // iPhone 15 is 3x; lower to 2 if profiling demands it
+    maxDpr: 3,           // iPhone 15 is 3x
+    fallbackDpr: 2,      // used automatically if drawing is measured as too slow
+    slowWorkMs: 10,      // average draw+update time that triggers the fallback
   }),
 
   lanes: Object.freeze({
@@ -20,12 +22,10 @@ export const CONFIG = Object.freeze({
   }),
 
   input: Object.freeze({
-    // Swipe recognition (CSS pixels / milliseconds).
     swipeMinPx: 22,          // horizontal travel that commits a lane change
     swipeDominance: 1.2,     // |dx| must exceed |dy| × this to count as horizontal
     tapMaxPx: 10,            // movement allowed for a press to still be a tap
     tapMaxMs: 300,           // duration allowed for a press to still be a tap
-    // Lane-change buffer for quick successive swipes.
     laneBufferSize: 2,       // max queued lane changes
     laneBufferTtlMs: 220,    // queued changes older than this are discarded
   }),
@@ -34,4 +34,76 @@ export const CONFIG = Object.freeze({
     key: 'longdrive.save',
     schemaVersion: 1,
   }),
+
+  // Camera and road geometry (matches the reference composition).
+  view: Object.freeze({
+    laneWidth: 3.6,      // metres
+    laneScreen: 0.30,    // one lane = 30% of screen width at the player's depth
+    shoulder: 0.55,      // metres from outer lane edge to the edge line
+    playerY: 0.745,      // player car centre, fraction of screen height
+    horizonY: -0.36,     // vanishing point (above the top of the screen)
+    depthK: 38,          // perspective strength in metres (smaller = stronger)
+  }),
+
+  player: Object.freeze({
+    type: 'player',
+    laneChangeSec: 0.17, // duration of one lane change
+    acceptNextAt: 0.62,  // a buffered swipe starts once a change is this far through
+    startSpeed: 30,      // 108 km/h
+    maxSpeed: 58,        // 209 km/h
+    rampSec: 95,         // time constant of the difficulty curve
+    attractSpeed: 20,    // road speed on the start screen
+  }),
+
+  traffic: Object.freeze({
+    spawnAhead: 104,     // metres ahead where new traffic appears (just above the screen)
+    despawnBehind: 16,
+    intervalEasy: 1.30,  // seconds between spawns at the start…
+    intervalHard: 0.40,  // …and at full difficulty
+    pairEasy: 0.04,      // chance a spawn is two cars side by side
+    pairHard: 0.42,
+    sameLaneGap: 7,      // minimum bumper gap between cars in one lane
+    // Fairness check: the player must always have a reachable free lane.
+    fairLaneChangeSec: 0.36, // lane change + human reaction margin
+    fairMargin: 0.7,         // metres of extra clearance assumed around cars
+    fairStep: 1 / 30,
+  }),
+
+  scoring: Object.freeze({
+    pointsPerMetre: 1,
+    nearMissBase: 50,      // points = base × (combo + 1)
+    comboWindowSec: 3.6,   // time to land the next near miss before the combo ends
+    maxCombo: 20,
+    threatSec: 0.55,       // "close call" window before impact
+    threatMinMetres: 6,
+    closePassGap: 0.45,    // edge-to-edge metres that counts as a close pass
+  }),
+
+  crash: Object.freeze({
+    slowMoSec: 0.75,       // world slows to a stop over this time
+    shakePx: 7,
+  }),
+});
+
+// Vehicle catalogue. Sizes in metres (match the SVG art), speeds in m/s.
+export const VEHICLES = Object.freeze({
+  player: { w: 1.96, l: 4.56 },
+  hatch: { w: 1.76, l: 4.00, speed: [15, 21], weight: 0.20, colors: 'all' },
+  sedan: { w: 1.84, l: 4.64, speed: [16, 23], weight: 0.26, colors: 'all' },
+  coupe: { w: 1.92, l: 4.52, speed: [18, 24], weight: 0.14, colors: 'all' },
+  suv: { w: 1.96, l: 4.80, speed: [15, 21], weight: 0.18, colors: 'all' },
+  van: { w: 2.00, l: 5.24, speed: [13, 18], weight: 0.12, colors: ['white', 'silver', 'black', 'orange', 'yellow'] },
+  truck: { w: 2.32, l: 8.00, speed: [11, 15], weight: 0.10, colors: ['white', 'red', 'blue', 'silver'] },
+});
+
+// Paint colours (restrained, premium).
+export const PAINT = Object.freeze({
+  white: '#eceff2',
+  black: '#17191c',
+  silver: '#a6abb1',
+  red: '#b5121b',
+  blue: '#1f4fc4',
+  yellow: '#e4b31a',
+  orange: '#e2701c',
+  green: '#3f7a3b',
 });

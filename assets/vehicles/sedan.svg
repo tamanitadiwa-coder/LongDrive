@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 100 240" width="400" height="960">
+<defs>
+  <linearGradient id="shadeX" x1="0" x2="1" y1="0" y2="0">
+    <stop offset="0" stop-color="#000" stop-opacity=".55"/>
+    <stop offset=".16" stop-color="#000" stop-opacity=".12"/>
+    <stop offset=".38" stop-color="#fff" stop-opacity=".16"/>
+    <stop offset=".55" stop-color="#fff" stop-opacity=".05"/>
+    <stop offset=".84" stop-color="#000" stop-opacity=".14"/>
+    <stop offset="1" stop-color="#000" stop-opacity=".6"/>
+  </linearGradient>
+  <linearGradient id="shadeY" x1="0" x2="0" y1="0" y2="1">
+    <stop offset="0" stop-color="#fff" stop-opacity=".10"/>
+    <stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    <stop offset="1" stop-color="#000" stop-opacity=".22"/>
+  </linearGradient>
+  <linearGradient id="glass" x1="0" x2="1" y1="0" y2="1">
+    <stop offset="0" stop-color="#2a3138"/>
+    <stop offset=".45" stop-color="#0c0f12"/>
+    <stop offset="1" stop-color="#05070a"/>
+  </linearGradient>
+  <linearGradient id="glassRear" x1="0" x2="1" y1="1" y2="0">
+    <stop offset="0" stop-color="#1d2329"/>
+    <stop offset=".6" stop-color="#090b0e"/>
+    <stop offset="1" stop-color="#05070a"/>
+  </linearGradient>
+  <linearGradient id="roofShade" x1="0" x2="1">
+    <stop offset="0" stop-color="#000" stop-opacity=".30"/>
+    <stop offset=".4" stop-color="#fff" stop-opacity=".10"/>
+    <stop offset="1" stop-color="#000" stop-opacity=".32"/>
+  </linearGradient>
+</defs>
+<path d="M 46 0 C 74.52 0 90.8 4.35 90.6 17.4 L 91 32.48 Q 93.2 51.04 91.4 69.6 L 91 157.76 Q 93.2 178.64 91 199.52 L 90.6 218.08 C 90.8 229.22 74.52 232 46 232 C 17.48 232 1.2 229.22 1.4 218.08 L 1 199.52 Q -1.2 178.64 1 157.76 L 0.6 69.6 Q -1.2 51.04 1 32.48 L 1.4 17.4 C 1.2 4.35 17.48 0 46 0 Z" fill="{{BODY}}"/>
+<path d="M 46 0 C 74.52 0 90.8 4.35 90.6 17.4 L 91 32.48 Q 93.2 51.04 91.4 69.6 L 91 157.76 Q 93.2 178.64 91 199.52 L 90.6 218.08 C 90.8 229.22 74.52 232 46 232 C 17.48 232 1.2 229.22 1.4 218.08 L 1 199.52 Q -1.2 178.64 1 157.76 L 0.6 69.6 Q -1.2 51.04 1 32.48 L 1.4 17.4 C 1.2 4.35 17.48 0 46 0 Z" fill="url(#shadeX)"/>
+<path d="M 46 0 C 74.52 0 90.8 4.35 90.6 17.4 L 91 32.48 Q 93.2 51.04 91.4 69.6 L 91 157.76 Q 93.2 178.64 91 199.52 L 90.6 218.08 C 90.8 229.22 74.52 232 46 232 C 17.48 232 1.2 229.22 1.4 218.08 L 1 199.52 Q -1.2 178.64 1 157.76 L 0.6 69.6 Q -1.2 51.04 1 32.48 L 1.4 17.4 C 1.2 4.35 17.48 0 46 0 Z" fill="url(#shadeY)"/>
+<path d="M 27.6 11.6 Q 23.92 34.8 21.16 62.64" stroke="#000" stroke-opacity=".18" stroke-width=".9" fill="none"/>
+<path d="M 64.4 11.6 Q 68.08 34.8 70.84 62.64" stroke="#fff" stroke-opacity=".14" stroke-width=".9" fill="none"/>
+<path d="M 8.94 65.64 L 83.06 65.64 Q 87.06 65.64 87.06 69.64 L 86.14 169.32 Q 86.14 173.32 82.14 173.32 L 9.86 173.32 Q 5.86 173.32 5.86 169.32 L 4.94 69.64 Q 4.94 65.64 8.94 65.64 Z" fill="#07090b"/>
+<path d="M 16.8 62.64 L 75.2 62.64 Q 78.2 62.64 78.2 65.64 L 85.56 89.8 Q 85.56 92.8 82.56 92.8 L 9.44 92.8 Q 6.44 92.8 6.44 89.8 L 13.8 65.64 Q 13.8 62.64 16.8 62.64 Z" fill="url(#glass)"/>
+<path d="M 13.2 92.8 L 78.8 92.8 Q 82.8 92.8 82.8 96.8 L 82.8 144.48 Q 82.8 148.48 78.8 148.48 L 13.2 148.48 Q 9.2 148.48 9.2 144.48 L 9.2 96.8 Q 9.2 92.8 13.2 92.8 Z" fill="{{BODY}}"/>
+<path d="M 13.2 92.8 L 78.8 92.8 Q 82.8 92.8 82.8 96.8 L 82.8 144.48 Q 82.8 148.48 78.8 148.48 L 13.2 148.48 Q 9.2 148.48 9.2 144.48 L 9.2 96.8 Q 9.2 92.8 13.2 92.8 Z" fill="url(#roofShade)"/>
+<path d="M 10.36 148.48 L 81.64 148.48 Q 84.64 148.48 84.64 151.48 L 78.2 173.32 Q 78.2 176.32 75.2 176.32 L 16.8 176.32 Q 13.8 176.32 13.8 173.32 L 7.36 151.48 Q 7.36 148.48 10.36 148.48 Z" fill="url(#glassRear)"/>
+<path d="M 25.76 64.64 L 41.4 64.64 L 27.6 90.8 L 16.56 90.8 Z" fill="#fff" fill-opacity=".07"/>
+<ellipse cx="-1.2" cy="64.64" rx="3.4" ry="2.2" fill="{{BODY}}"/>
+<ellipse cx="-1.2" cy="64.64" rx="3.4" ry="2.2" fill="#000" fill-opacity=".25"/>
+<ellipse cx="93.2" cy="64.64" rx="3.4" ry="2.2" fill="{{BODY}}"/>
+<ellipse cx="93.2" cy="64.64" rx="3.4" ry="2.2" fill="#000" fill-opacity=".25"/>
+<path d="M 25.4 5.38 Q 12.4 2.78 7.4 9.28 L 9.4 12.06 Q 18.4 8.35 25.4 6.96 Z" fill="#eef3f6" fill-opacity=".92"/>
+<path d="M 66.6 5.38 Q 79.6 2.78 84.6 9.28 L 82.6 12.06 Q 73.6 8.35 66.6 6.96 Z" fill="#eef3f6" fill-opacity=".92"/>
+<path d="M 25.48 225.86 L 7.48 224.58 Q 4.98 226.9 7.48 229.22 L 25.48 230.14 Z" fill="#d0141e"/>
+<path d="M 23.48 226.9 L 9.48 225.74" stroke="#ff6a5c" stroke-width="1.1" stroke-linecap="round"/>
+<path d="M 66.52 225.86 L 84.52 224.58 Q 87.02 226.9 84.52 229.22 L 66.52 230.14 Z" fill="#d0141e"/>
+<path d="M 68.52 226.9 L 82.52 225.74" stroke="#ff6a5c" stroke-width="1.1" stroke-linecap="round"/>
+<path d="M 46 0 C 74.52 0 90.8 4.35 90.6 17.4 L 91 32.48 Q 93.2 51.04 91.4 69.6 L 91 157.76 Q 93.2 178.64 91 199.52 L 90.6 218.08 C 90.8 229.22 74.52 232 46 232 C 17.48 232 1.2 229.22 1.4 218.08 L 1 199.52 Q -1.2 178.64 1 157.76 L 0.6 69.6 Q -1.2 51.04 1 32.48 L 1.4 17.4 C 1.2 4.35 17.48 0 46 0 Z" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".8"/>
+
+</svg>

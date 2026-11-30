@@ -48,7 +48,7 @@ export function createInput(target, cfg) {
   const actions = [];          // pending 'confirm' / 'pause'
   const laneQueue = [];        // pending { dir, t, recv, source }
   const recent = [];           // last few intents, for the debug overlay
-  const stats = { swipes: 0, taps: 0, keys: 0, droppedFull: 0, droppedExpired: 0 };
+  const stats = { swipes: 0, taps: 0, keys: 0, left: 0, right: 0, droppedFull: 0, droppedExpired: 0 };
 
   function remember(type, source, t) {
     recent.push({ type, source, t });
@@ -57,6 +57,7 @@ export function createInput(target, cfg) {
 
   function pushLane(dir, t, source) {
     remember(dir, source, t);
+    stats[dir]++;
     if (laneQueue.length >= cfg.laneBufferSize) {
       stats.droppedFull++; // keep the earlier, intended sequence
       return;

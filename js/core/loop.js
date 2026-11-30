@@ -21,6 +21,7 @@ export function createLoop({ stepHz, maxFrameSec, maxStepsPerFrame, update, rend
     worstFrameMs: 0,
     stepsLastFrame: 0,
     totalSteps: 0,
+    workMs: 0,       // smoothed time our code spends per frame (update + render)
   };
   let fpsFrames = 0;
   let fpsTime = 0;
@@ -36,6 +37,7 @@ export function createLoop({ stepHz, maxFrameSec, maxStepsPerFrame, update, rend
     if (dt > maxFrameSec) dt = maxFrameSec; // never "jump" after a stall
 
     acc += dt;
+    const w0 = performance.now();
     let steps = 0;
     while (acc >= step && steps < maxStepsPerFrame) {
       update(step);
@@ -45,6 +47,7 @@ export function createLoop({ stepHz, maxFrameSec, maxStepsPerFrame, update, rend
     if (steps === maxStepsPerFrame) acc = 0; // drop the backlog rather than spiral
 
     render(acc / step);
+    stats.workMs += (performance.now() - w0 - stats.workMs) * 0.05;
 
     // Stats
     stats.stepsLastFrame = steps;

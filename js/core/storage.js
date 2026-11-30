@@ -18,6 +18,8 @@ function defaults(schemaVersion) {
     },
     stats: {
       runs: 0,
+      nearMisses: 0,
+      bestCombo: 0,
     },
   };
 }
@@ -100,8 +102,12 @@ export function createStorage({ key, schemaVersion }) {
     },
 
     /** Records a finished run. Returns true if it is a new personal best. */
-    recordRun(score) {
+    recordRun(score, extra) {
       data.stats.runs += 1;
+      if (extra) {
+        if (Number.isFinite(extra.nearMisses)) data.stats.nearMisses += extra.nearMisses;
+        if (Number.isFinite(extra.bestCombo) && extra.bestCombo > data.stats.bestCombo) data.stats.bestCombo = extra.bestCombo;
+      }
       const isBest = Number.isFinite(score) && score > data.best;
       if (isBest) data.best = Math.floor(score);
       save();

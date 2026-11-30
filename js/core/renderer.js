@@ -5,7 +5,8 @@
 // code works in ordinary CSS pixels. Re-sizes automatically when the
 // window, orientation or Safari toolbar changes.
 
-export function createRenderer(canvas, { maxDpr }) {
+export function createRenderer(canvas, { maxDpr: initialMaxDpr }) {
+  let maxDpr = initialMaxDpr;
   // alpha:false lets the browser skip compositing transparency — faster.
   const ctx = canvas.getContext('2d', { alpha: false });
 
@@ -72,6 +73,11 @@ export function createRenderer(canvas, { maxDpr }) {
     onResize(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
+    },
+    /** Lower (or raise) the sharpness cap, e.g. when drawing is too slow. */
+    setMaxDpr(n) {
+      maxDpr = n;
+      resize();
     },
     clear(color = '#000') {
       ctx.fillStyle = color;

@@ -3,12 +3,21 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 1 (technical foundation). No road, vehicles or gameplay yet.
-The normal URL shows a temporary "Foundation build" notice with a button to the debug view.
-If the game ever fails to start, the error is printed on screen. That's the only way to see errors on an iPhone without a Mac.
+**Status:** Stage 2: first playable release (v0.2.0).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
+
+## The game
+
+Three lanes, endless traffic. Swipe to change lanes, survive as long as you can.
+
+- **Score:** 1 point per metre, plus near-miss bonuses.
+- **Near miss:** dodge a car at the last moment, or squeeze past one with almost no gap, to earn 50 × (combo + 1).
+- **Combo:** chain near misses within 3.6 s to raise it.
+- **Difficulty:** speed rises from 108 to about 209 km/h, and traffic gets denser with more side-by-side pairs.
+- **Fairness:** every new car is checked before it appears, so the player always has a reachable free lane. Collision boxes are slightly smaller than the cars.
+- **Scenery:** the route blends through coast, cliffs, forest and bridge zones. Everything is anchored to real road distance, so nothing loops.
 
 ## Deployment (GitHub Pages)
 
@@ -36,21 +45,25 @@ Open <http://localhost:8000/?debug=1>.
 
 ## Debug mode (`?debug=1`)
 
-- **Overlay:** FPS, state, screen size, safe areas, swipe counts, latency, visibility/auto-pause, online and offline-cache status, storage.
-- **Canvas aids:**
-  - an edge frame (does the canvas fit?)
-  - a dashed safe-area box
-  - a direction flash per input (one gesture = one flash)
-  - a lime smoothness ticker
-- **Taps:** start a test run, end it (this saves a placeholder score to test storage), then start again.
+The overlay shows:
 
-The debug tools are test aids only. They are not game graphics.
+- fps, frame time and work time per frame
+- pixel density and safe areas
+- speed, distance, score and combo
+- cars, spawns and fairness rejections
+- the current zone
+- input latency, visibility/auto-pause, offline cache and storage
+
+Optional flags:
+
+- `&hitbox=1` outlines the collision boxes.
+- `&seed=123` replays the same traffic every run.
 
 ## Controls
 
 | Device | Steer | Start / restart / resume | Pause |
 |---|---|---|---|
-| Touch | Swipe left / right (one swipe = one input) | Tap | Automatic when the app is hidden |
+| Touch | Swipe left / right (one swipe = one lane) | Tap (start), Restart button (after a crash) | Pause button, or automatic when the app is hidden |
 | Keyboard | ← → or A / D | Space / Enter | Esc / P |
 
 ## Releasing
@@ -78,6 +91,21 @@ js/core/renderer.js     sharp, auto-resizing canvas
 js/core/state.js        game state machine
 js/core/input.js        swipe + keyboard → intentions
 js/core/storage.js      versioned local save
-js/core/debug.js        ?debug=1 overlay + test aids
-assets/icons/           placeholder app icons
+js/core/debug.js        ?debug=1 overlay
+js/game/game.js         game controller: update, collisions, near misses, drawing
+js/game/view.js         camera / perspective projection
+js/game/road.js         asphalt, markings, lime edge lines
+js/game/environment.js  zones, ground, sea, rails, scenery
+js/game/traffic.js      spawning and movement
+js/game/fairness.js     "is there always a way through?" check
+js/game/player.js       lane changes, tilt, edge bump
+js/game/scoring.js      distance, near misses, combos
+js/game/assets.js       SVG art → ready-to-draw images
+js/game/rng.js          seeded random numbers
+js/ui/hud.js            HUD, start / pause / game-over screens
+assets/vehicles/        original top-down vehicle art (SVG)
+assets/scenery/         palms, rocks, bushes, trees (SVG)
+assets/fonts/           Saira (SIL Open Font License, see OFL.txt)
+assets/icons/           app icons
+tools/gen-art.py        regenerates the SVG art: python tools/gen-art.py assets
 ```

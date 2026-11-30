@@ -1,0 +1,334 @@
+// LongDrive — the game: ties road, environment, traffic, player and
+// scoring together. Simulation runs in fixed steps (update); drawing
+// reads the state and blends between steps (render). No allocation in
+// the per-frame paths beyond what the browser does internally.
+
+import { CONFIG, VEHICLES } from '../config.js';
+import { createRng } from './rng.js';
+import { createView } from './view.js';
+import { createRoad } from './road.js';
+import { createEnvironment } from './environment.js';
+import { createTraffic } from './traffic.js';
+import { createPlayer } from './player.js';
+import { createScoring } from './scoring.js';
+
+const HIT_W = 0.86;   // collision box = 86% of the car's width…
+const HIT_L = 0.92;   // …and 92% of its length (forgiving, never unfair)
+const byZDesc = (a, b) => b.z - a.z;
+
+export function createGame(assets) {
+  const vcfg = CONFIG.view;
+  const pcfg = CONFIG.player;
+  const view = createView(vcfg);
+  const road = createRoad(view, vcfg);
+  const env = createEnvironment(view, assets, vcfg);
+  const traffic = createTraffic(CONFIG.traffic, vcfg.laneWidth);
+  const player = createPlayer(pcfg, vcfg.laneWidth);
+  const scoring = createScoring(CONFIG.scoring);
+  const rng = createRng(1);
+  const P = VEHICLES.player;
+
+  const colors = {};
+  for (const t of Object.keys(assets.vehicles)) colors[t] = assets.vehicles[t].colors;
+  traffic.setColors(colors);
+
+  const g = {
+    view, player, traffic, scoring, env,
+    mode: 'attract',   // attract | run | crash | over
+    dist: 0, prevDist: 0,
+    speed: pcfg.attractSpeed,
+    runTime: 0,
+    time: 0,
+    crashT: 0,
+    flash: 0,
+    shake: 0,
+    nearFlash: 0, nearSide: 0,
+    seed: 1,
+    showHitboxes: false,
+    trafficEnabled: true, // debug/testing switch
+    hooks: { nearMiss: null, crash: null, over: null },
+    result: null,
+  };
+
+  const speedAt = (t) => pcfg.startSpeed + (pcfg.maxSpeed - pcfg.startSpeed) * (1 - Math.exp(-t / pcfg.rampSec));
+  const levelAt = (t) => 1 - Math.exp(-t / (pcfg.rampSec * 0.8));
+  g.speedAt = speedAt;
+  g.levelAt = levelAt;
+
+  // ---------- Screen-dependent resources ----------
+  let haze = null, vignette = null;
+  g.resize = (ctx, W, H) => {
+    view.resize(W, H);
+    road.resize(ctx);
+    haze = ctx.createLinearGradient(0, 0, 0, H * 0.22);
+    haze.addColorStop(0, 'rgba(8,9,10,0.55)');
+    haze.addColorStop(1, 'rgba(8,9,10,0)');
+    vignette = ctx.createLinearGradient(0, H * 0.84, 0, H);
+    vignette.addColorStop(0, 'rgba(0,0,0,0)');
+    vignette.addColorStop(1, 'rgba(0,0,0,0.42)');
+  };
+
+  // ---------- Lifecycle ----------
+  function resetWorld(seed) {
+    g.seed = seed >>> 0;
+    rng.reseed(g.seed);
+    g.dist = g.prevDist = 0;
+    g.runTime = 0;
+    g.crashT = 0;
+    g.flash = g.shake = g.nearFlash = 0;
+    g.result = null;
+    player.reset();
+    scoring.reset();
+    traffic.reset(rng);
+    env.reset(rng, 0);
+  }
+
+  g.attract = (seed = 7) => {
+    resetWorld(seed);
+    g.mode = 'attract';
+    g.speed = pcfg.attractSpeed;
+  };
+
+  g.startRun = (seed = (Math.random() * 2 ** 32) >>> 0) => {
+    // Keep the scenery travelling from where the start screen was.
+    const keepDist = g.mode === 'attract' ? g.dist : 0;
+    resetWorld(seed);
+    g.dist = g.prevDist = keepDist;
+    env.reset(rng, keepDist);
+    g.mode = 'run';
+    g.speed = speedAt(0);
+  };
+
+  // ---------- Simulation ----------
+  g.update = (dt, lanes) => {
+    g.time += dt;
+    g.prevDist = g.dist;
+    if (g.flash > 0) g.flash = Math.max(0, g.flash - dt * 3.2);
+    if (g.shake > 0) g.shake = Math.max(0, g.shake - dt * 2.4);
+    if (g.nearFlash > 0) g.nearFlash = Math.max(0, g.nearFlash - dt * 3.5);
+
+    if (g.mode === 'over') {
+      player.prevLat = player.lat;
+      player.prevTilt = player.tilt;
+      for (const c of traffic.cars) c.prevZ = c.z;
+      return;
+    }
+
+    let wdt = dt; // world time step (slows down during the crash)
+    if (g.mode === 'crash') {
+      g.crashT += dt;
+      const k = Math.max(0, 1 - g.crashT / CONFIG.crash.slowMoSec);
+      wdt = dt * k * k;
+      if (g.crashT >= CONFIG.crash.slowMoSec + 0.2) {
+        g.mode = 'over';
+        if (g.hooks.over) g.hooks.over(g.result);
+        return;
+      }
+    }
+
+    if (g.mode === 'run') {
+      g.runTime += dt;
+      g.speed = speedAt(g.runTime);
+    }
+    const metres = g.speed * wdt;
+    g.dist += metres;
+
+    player.update(wdt || dt * 0.0001, g.mode === 'run' ? lanes : null);
+    env.update(g.dist);
+    traffic.update(wdt, g.dist, g.runTime, levelAt(g.runTime), speedAt, P.l, g.mode === 'run' && g.trafficEnabled);
+
+    if (g.mode !== 'run') return;
+    scoring.update(dt, metres);
+    checkTraffic();
+  };
+
+  function checkTraffic() {
+    const sc = CONFIG.scoring;
+    const pw = P.w, pl = P.l;
+    const cars = traffic.cars;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      const d = c.z - g.dist;
+      const dLat = Math.abs(c.lat - player.lat);
+      // Collision (forgiving boxes)
+      if (dLat < (c.w * HIT_W + pw * HIT_W) / 2 && Math.abs(d) < (c.len * HIT_L + pl * HIT_L) / 2) {
+        crash(c);
+        return;
+      }
+      const fullLatOverlap = dLat < (c.w + pw) / 2;
+      // Close call: you were heading straight for it moments before impact
+      const gapAhead = d - c.len / 2 - pl / 2;
+      const rel = g.speed - c.v;
+      if (!c.threat && fullLatOverlap && gapAhead > 0 && gapAhead < Math.max(sc.threatMinMetres, rel * sc.threatSec)) {
+        c.threat = true;
+      }
+      // Close pass: alongside with very little space between the cars
+      if (Math.abs(d) < (c.len + pl) / 2 && dLat - (c.w + pw) / 2 < sc.closePassGap) c.close = true;
+      // Passed safely
+      if (!c.passed && d + c.len / 2 < -pl / 2) {
+        c.passed = true;
+        if (c.threat || c.close) {
+          const pts = scoring.nearMiss();
+          g.nearFlash = 1;
+          g.nearSide = c.lat < player.lat ? -1 : 1;
+          if (g.hooks.nearMiss) g.hooks.nearMiss(pts, scoring.combo, c.lat);
+        }
+      }
+    }
+  }
+
+  function crash(car) {
+    g.mode = 'crash';
+    g.crashT = 0;
+    g.flash = 1;
+    g.shake = 1;
+    g.crashCar = car;
+    player.tilt = (car.lat < player.lat ? 1 : -1) * 0.22;
+    g.result = {
+      score: scoring.score,
+      distance: Math.floor(g.dist),
+      nearMisses: scoring.nearMisses,
+      bestCombo: scoring.bestCombo,
+      time: g.runTime,
+    };
+    if (g.hooks.crash) g.hooks.crash(g.result);
+  }
+
+  // ---------- Drawing ----------
+  // Vehicles keep more of their length into the distance than a strict
+  // pinhole camera would give (p^1.4 instead of p^2) — closer to the
+  // reference camera. At the player's depth (p = 1) it is exact, so what
+  // you see always matches the collision boxes where collisions happen.
+  const LEN_EXP = 1.4;
+  function drawVehicle(ctx, rec, sprite, lat, d, tilt) {
+    const K = view.K;
+    const p = K / (K + d);
+    const x = view.W * 0.5 + lat * view.pxPerM * p;
+    const yc = view.y(d);
+    const h = rec.lM * ((view.Yp - view.Yh) / K) * Math.pow(p, LEN_EXP);
+    const yF = yc - h / 2;
+    const yB = yc + h / 2;
+    const w = rec.wM * view.pxPerM * p;
+    if (tilt) {
+      ctx.save();
+      ctx.translate(x, (yF + yB) / 2);
+      ctx.rotate(tilt);
+      ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+      ctx.restore();
+    } else {
+      ctx.drawImage(sprite, x - w / 2, yF, w, h);
+    }
+  }
+
+  function drawShadow(ctx, rec, lat, d) {
+    const s = rec.shadow;
+    const dd = d - 0.5;
+    const K = view.K;
+    const p = K / (K + dd);
+    const x = view.W * 0.5 + (lat + 0.38) * view.pxPerM * p;
+    const h = s.lM * ((view.Yp - view.Yh) / K) * Math.pow(p, LEN_EXP);
+    const w = s.wM * view.pxPerM * p;
+    ctx.drawImage(s.img, x - w / 2, view.y(dd) - h / 2, w, h);
+  }
+
+  function hitbox(ctx, lat, d, w, l, color) {
+    const x0 = view.x(lat - (w * HIT_W) / 2, d);
+    const x1 = view.x(lat + (w * HIT_W) / 2, d);
+    const y0 = view.y(d + (l * HIT_L) / 2);
+    const y1 = view.y(d - (l * HIT_L) / 2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  }
+
+  g.render = (ctx, alpha) => {
+    const rDist = g.prevDist + (g.dist - g.prevDist) * alpha;
+    const pLat = player.prevLat + (player.lat - player.prevLat) * alpha;
+    const pTilt = player.prevTilt + (player.tilt - player.prevTilt) * alpha;
+    const cars = traffic.cars;
+    const dTop = view.dTop + 6;
+
+    ctx.save();
+    if (g.shake > 0) {
+      const s = g.shake * g.shake * CONFIG.crash.shakePx;
+      ctx.translate(Math.sin(g.time * 93) * s, Math.cos(g.time * 71) * s * 0.6);
+    }
+
+    env.renderGround(ctx, rDist, g.time);
+    road.render(ctx, rDist);
+    env.renderShadows(ctx, rDist);
+    env.renderRails(ctx, rDist);
+    env.renderObjects(ctx, rDist);
+
+    cars.sort(byZDesc);
+
+    // Shadows under every vehicle
+    ctx.globalAlpha = 0.5;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      const d = c.prevZ + (c.z - c.prevZ) * alpha - rDist;
+      if (d > dTop) continue;
+      drawShadow(ctx, assets.vehicles[c.type], c.lat, d);
+    }
+    drawShadow(ctx, assets.vehicles.player, pLat, 0);
+    ctx.globalAlpha = 1;
+
+    // Vehicles far → near, player at its depth
+    let playerDrawn = false;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      const d = c.prevZ + (c.z - c.prevZ) * alpha - rDist;
+      if (!playerDrawn && d < 0) { drawPlayer(ctx, pLat, pTilt); playerDrawn = true; }
+      if (d > dTop) continue;
+      const rec = assets.vehicles[c.type];
+      drawVehicle(ctx, rec, rec.sprites[c.color], c.lat, d, 0);
+    }
+    if (!playerDrawn) drawPlayer(ctx, pLat, pTilt);
+
+    if (g.showHitboxes) {
+      for (const c of cars) hitbox(ctx, c.lat, c.z - rDist, c.w, c.len, '#ff3b30');
+      hitbox(ctx, pLat, 0, P.w, P.l, '#c6ff00');
+    }
+
+    // Atmosphere: soft haze at the far end, gentle darkening at the bottom
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, view.W, view.H * 0.22);
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, view.H * 0.84, view.W, view.H * 0.16);
+
+    ctx.restore();
+
+    if (g.flash > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${(g.flash * 0.5).toFixed(3)})`;
+      ctx.fillRect(0, 0, view.W, view.H);
+    }
+  };
+
+  function drawPlayer(ctx, lat, tilt) {
+    const rec = assets.vehicles.player;
+    // Motion streaks behind the car (length grows with speed)
+    if (g.mode === 'run' || g.mode === 'attract') {
+      const norm = (g.speed - pcfg.attractSpeed) / (pcfg.maxSpeed - pcfg.attractSpeed);
+      const len = view.H * (0.05 + 0.11 * Math.max(0, norm));
+      const yRear = view.y(-P.l / 2 + 0.2);
+      ctx.globalAlpha = 0.32;
+      for (let i = -2; i <= 2; i++) {
+        const jitter = Math.sin(g.time * 37 + i * 1.7) * 0.06;
+        const x = view.x(lat + i * 0.34 + jitter, -P.l / 2);
+        ctx.drawImage(assets.streak, x - 0.8, yRear, 1.6, len * (0.7 + 0.3 * Math.abs(Math.sin(i * 2.1))));
+      }
+      ctx.globalAlpha = 1;
+    }
+    drawVehicle(ctx, rec, rec.sprites.white, lat, 0, tilt);
+    // Near-miss accent: a brief lime line along the passing side
+    if (g.nearFlash > 0) {
+      const xSide = view.x(lat + g.nearSide * (P.w / 2 + 0.25), 0);
+      const y0 = view.y(P.l / 2);
+      const y1 = view.y(-P.l / 2);
+      ctx.fillStyle = `rgba(198,255,0,${(g.nearFlash * 0.85).toFixed(3)})`;
+      ctx.fillRect(xSide - 1.5, y0, 3, y1 - y0);
+    }
+  }
+
+  return g;
+}

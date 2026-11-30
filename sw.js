@@ -8,7 +8,7 @@
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'longdrive-v0.1.3';
+const CACHE_VERSION = 'longdrive-v0.2.0';
 
 const CORE_FILES = [
   './',
@@ -23,6 +23,32 @@ const CORE_FILES = [
   './js/core/input.js',
   './js/core/storage.js',
   './js/core/debug.js',
+  './js/game/rng.js',
+  './js/game/view.js',
+  './js/game/assets.js',
+  './js/game/road.js',
+  './js/game/environment.js',
+  './js/game/fairness.js',
+  './js/game/traffic.js',
+  './js/game/player.js',
+  './js/game/scoring.js',
+  './js/game/game.js',
+  './js/ui/hud.js',
+  './assets/fonts/saira-latin-800-italic.woff2',
+  './assets/fonts/saira-latin-600-normal.woff2',
+  './assets/vehicles/player.svg',
+  './assets/vehicles/hatch.svg',
+  './assets/vehicles/sedan.svg',
+  './assets/vehicles/coupe.svg',
+  './assets/vehicles/suv.svg',
+  './assets/vehicles/van.svg',
+  './assets/vehicles/truck.svg',
+  './assets/scenery/palm-a.svg',
+  './assets/scenery/palm-b.svg',
+  './assets/scenery/rock-a.svg',
+  './assets/scenery/rock-b.svg',
+  './assets/scenery/bush-a.svg',
+  './assets/scenery/tree-a.svg',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-512.png',
