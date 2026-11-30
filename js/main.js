@@ -133,6 +133,18 @@ function registerServiceWorker() {
     return;
   }
 
+  // When a new release's service worker takes over, reload once so the
+  // player gets the new files immediately instead of on the visit after.
+  // Never interrupts a run in progress.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    if (state.is(STATES.PLAYING) || state.is(STATES.PAUSED)) return;
+    reloading = true;
+    location.reload();
+  });
+
   navigator.serviceWorker
     .register('./sw.js')
     .then((reg) => {
@@ -147,13 +159,29 @@ function registerServiceWorker() {
 
 // ---------- Boot ----------
 
+// Temporary notice for the foundation build, so the normal URL visibly
+// confirms the game loaded (Stage 1 draws nothing yet). Removed when the
+// real game screen arrives.
+function showBuildNote() {
+  const note = document.createElement('div');
+  note.id = 'build-note';
+  note.innerHTML =
+    '<p class="wordmark">LongDrive</p>' +
+    `<p>Foundation build · v${CONFIG.version}</p>` +
+    '<p>No gameplay yet</p>' +
+    '<a href="?debug=1">Open debug view</a>';
+  document.getElementById('ui').appendChild(note);
+}
+
 function boot() {
+  if (!debug) showBuildNote();
   registerServiceWorker();
   requestPersistence().then((r) => {
     persistStatus = r === null ? 'unsupported' : String(r);
   });
   state.go(STATES.READY);
   loop.start();
+  window.__LONGDRIVE_BOOTED__ = true; // tells the start-up safety net we're running
 }
 
 boot();

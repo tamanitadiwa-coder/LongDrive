@@ -4,6 +4,8 @@ A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
 **Status:** Stage 1 (technical foundation). No road, vehicles or gameplay yet.
+The normal URL shows a temporary "Foundation build" notice with a button to the debug view.
+If the game ever fails to start, the error is printed on screen. That's the only way to see errors on an iPhone without a Mac.
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>

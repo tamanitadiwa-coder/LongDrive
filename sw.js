@@ -7,7 +7,7 @@
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'longdrive-v0.1.1';
+const CACHE_VERSION = 'longdrive-v0.1.2';
 
 const CORE_FILES = [
   './',
