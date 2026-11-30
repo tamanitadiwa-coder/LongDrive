@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.1: vehicle redesign (v0.2.1).
+**Status:** Stage 2.2: controller support (v0.2.2).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -65,6 +65,14 @@ Optional flags:
 |---|---|---|---|
 | Touch | Swipe left / right (one swipe = one lane) | Tap (start), Restart button (after a crash) | Pause button, or automatic when the app is hidden |
 | Keyboard | ← → or A / D | Space / Enter | Esc / P |
+| Controller (e.g. PS4 DualShock 4) | D-pad ← → or left stick | ✕ (Cross) | OPTIONS |
+
+**Controller notes**
+
+- **What counts as one lane:** one press, or one push of the stick past 60%. Holding never repeats. The stick must return inside 32% before it counts again, so drift and jitter are ignored.
+- **Disconnecting mid-run** pauses the game.
+- **The controller is optional;** touch always works.
+- **iPhone:** the browser may only see a Bluetooth controller after its first button press. A controller works in Safari; inside a Home Screen app it may not be exposed, depending on the iOS version. The debug overlay (`?debug=1`) shows what the browser reports.
 
 ## Releasing
 
@@ -92,6 +100,7 @@ js/core/state.js        game state machine
 js/core/input.js        swipe + keyboard → intentions
 js/core/storage.js      versioned local save
 js/core/debug.js        ?debug=1 overlay
+js/core/gamepad.js      game controller input (Gamepad API)
 js/game/game.js         game controller: update, collisions, near misses, drawing
 js/game/view.js         camera / perspective projection
 js/game/road.js         asphalt, markings, lime edge lines

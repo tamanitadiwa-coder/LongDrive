@@ -8,7 +8,7 @@
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'longdrive-v0.2.1';
+const CACHE_VERSION = 'longdrive-v0.2.2';
 
 const CORE_FILES = [
   './',
@@ -23,6 +23,7 @@ const CORE_FILES = [
   './js/core/input.js',
   './js/core/storage.js',
   './js/core/debug.js',
+  './js/core/gamepad.js',
   './js/game/rng.js',
   './js/game/view.js',
   './js/game/assets.js',

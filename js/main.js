@@ -11,6 +11,7 @@ import { createStateMachine, STATES } from './core/state.js';
 import { createInput, INTENT } from './core/input.js';
 import { createStorage, requestPersistence } from './core/storage.js';
 import { isDebugEnabled, createDebug } from './core/debug.js';
+import { createGamepad } from './core/gamepad.js';
 import { loadAssets } from './game/assets.js';
 import { createGame } from './game/game.js';
 import { createHud } from './ui/hud.js';
@@ -44,6 +45,24 @@ function restart() {
   if (state.is(STATES.READY) || state.is(STATES.GAME_OVER)) state.go(STATES.PLAYING);
 }
 
+// ---------- Game controller (optional; touch always works) ----------
+
+const pad = createGamepad({
+  input,
+  cfg: CONFIG.gamepad,
+  canSteer: () => !!game && state.is(STATES.PLAYING) && game.mode === 'run',
+  onConnect: () => {
+    hud.setController(true);
+    hud.toast('Controller connected');
+  },
+  onDisconnect: () => {
+    hud.setController(false);
+    hud.toast('Controller disconnected');
+    // Losing the controller mid-run pauses, like leaving the app.
+    if (game && state.is(STATES.PLAYING) && game.mode === 'run') state.go(STATES.PAUSED);
+  },
+});
+
 // ---------- Actions → state transitions ----------
 
 function handleAction(a) {
@@ -59,9 +78,12 @@ function handleAction(a) {
       if (a.type === INTENT.PAUSE || a.type === INTENT.CONFIRM) state.go(STATES.PLAYING);
       break;
     case STATES.GAME_OVER:
-      // Restart from the keyboard; on touch the Restart button is used, so a
-      // stray tap right after a crash can't throw you straight into a new run.
-      if (a.type === INTENT.CONFIRM && a.source === 'key') state.go(STATES.PLAYING);
+      // Restart from the keyboard or controller; on touch the Restart button
+      // is used, so a stray tap right after a crash can't start a new run.
+      // The controller also waits a moment, in case ✕ was being mashed.
+      if (a.type !== INTENT.CONFIRM) break;
+      if (a.source === 'key') state.go(STATES.PLAYING);
+      if (a.source === 'pad' && performance.now() - state.enteredAt >= CONFIG.gamepad.restartGuardMs) state.go(STATES.PLAYING);
       break;
   }
 }
@@ -88,6 +110,7 @@ function onGameOver(result) {
 // ---------- Fixed-step update / per-frame render ----------
 
 function update(dt) {
+  pad.poll();
   for (const a of input.takeActions()) handleAction(a);
   if (!game) return;
   if (state.is(STATES.PLAYING) || state.is(STATES.READY) || state.is(STATES.GAME_OVER)) {
@@ -128,13 +151,14 @@ const debug = isDebugEnabled()
   ? createDebug({
       stage, loop, renderer, state, input, storage,
       getGame: () => game,
+      pad,
       getSwStatus: () => swStatus,
       getPersist: () => persistStatus,
     })
   : null;
 
 if (debug) {
-  window.LongDrive = { CONFIG, state, input, storage, renderer, loop, debug, hud, get game() { return game; }, get lastResult() { return lastResult; } };
+  window.LongDrive = { CONFIG, state, input, storage, renderer, loop, debug, hud, pad, get game() { return game; }, get lastResult() { return lastResult; } };
 }
 
 // ---------- Lifecycle ----------

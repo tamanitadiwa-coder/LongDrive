@@ -15,7 +15,7 @@ export function isDebugEnabled() {
   }
 }
 
-export function createDebug({ stage, loop, renderer, state, input, storage, getGame, getSwStatus, getPersist }) {
+export function createDebug({ stage, loop, renderer, state, input, storage, getGame, pad, getSwStatus, getPersist }) {
   const el = document.createElement('pre');
   el.id = 'debug';
   stage.appendChild(el);
@@ -46,6 +46,14 @@ export function createDebug({ stage, loop, renderer, state, input, storage, getG
     if (next === 'paused' && document.hidden) vis.lastAutoPause = new Date().toLocaleTimeString();
   });
 
+  function padLine() {
+    if (!pad || !pad.info.supported) return 'controller: not supported by this browser';
+    const p = pad.info;
+    if (!p.connected) return 'controller: none (press a button to wake it)';
+    const name = p.id.length > 26 ? p.id.slice(0, 26) + '…' : p.id;
+    return `pad ${name} [${p.mapping}]\n    lx ${p.lx.toFixed(2)}  held ${p.held || '—'}  last ${p.last}  sent ${p.sent}`;
+  }
+
   function refresh() {
     measureSafe();
     const s = loop.stats;
@@ -70,6 +78,7 @@ export function createDebug({ stage, loop, renderer, state, input, storage, getG
     }
     lines.push(
       `swipes L ${input.stats.left} R ${input.stats.right}  taps ${input.stats.taps}  keys ${input.stats.keys}`,
+      padLine(),
       `hidden ${vis.hiddenCount}×  auto-paused ${vis.lastAutoPause}`,
       `online ${navigator.onLine}  standalone ${standalone}  cache ${getSwStatus()}`,
       `storage ${storage.available ? 'ok' : 'UNAVAILABLE'}  persist ${getPersist()}  best ${d.best}  runs ${d.stats.runs}`,

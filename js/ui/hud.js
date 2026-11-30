@@ -7,6 +7,10 @@
 
 const fmt = (n) => Math.floor(n).toLocaleString('en-US');
 
+// Original controller glyph (generic, unbranded)
+const PAD_SVG = `
+<svg viewBox="0 0 40 26" aria-hidden="true"><path fill="currentColor" d="M10 2h20c5 0 8 4 9 10l1 7c.4 3-2.6 5.5-5.3 3.8L29 19H11l-5.7 3.8C2.6 24.5-.4 22 0 19l1-7C2 6 5 2 10 2Zm-1 6v3H6v3h3v3h3v-3h3v-3h-3V8H9Zm20 0.5a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Zm-4 3.6a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Z"/></svg>`;
+
 const HINT_SVG = `
 <svg class="hint-art" viewBox="0 0 220 64" aria-hidden="true">
   <g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -30,7 +34,9 @@ export function createHud(root, handlers) {
       <div class="chev"><i></i><i></i><i></i></div>
     </div>
     <div id="hud-popups"><div class="popup"></div><div class="popup"></div><div class="popup"></div><div class="popup"></div></div>
-    <div id="hud-hint">${HINT_SVG}<p>SWIPE LEFT OR RIGHT</p></div>
+    <div id="hud-hint">${HINT_SVG}<p id="hint-text">SWIPE LEFT OR RIGHT</p></div>
+    <div id="hud-pad" aria-hidden="true">${PAD_SVG}</div>
+    <div id="hud-toast" role="status" aria-live="polite"></div>
 
     <section class="screen" id="scr-start">
       <h1 class="wordmark">Long<span>Drive</span></h1>
@@ -41,6 +47,7 @@ export function createHud(root, handlers) {
       <p class="eyebrow">PAUSED</p>
       <button class="btn primary" id="btn-resume" type="button">Resume</button>
       <button class="btn ghost" id="btn-restart-pause" type="button">Restart</button>
+      <p class="pad-hint">✕ or OPTIONS to resume</p>
     </section>
 
     <section class="screen dim" id="scr-over">
@@ -53,13 +60,15 @@ export function createHud(root, handlers) {
         <div><dt>TOP COMBO</dt><dd id="over-combo">—</dd></div>
       </dl>
       <button class="btn primary" id="btn-restart" type="button">Restart</button>
+      <p class="pad-hint">Press ✕ to restart</p>
     </section>
   `;
 
   const $ = (id) => root.querySelector('#' + id);
   const el = {
     pause: $('hud-pause'), score: $('hud-score'), scoreVal: $('hud-score-val'), bestVal: $('hud-best-val'),
-    combo: $('hud-combo'), comboVal: $('hud-combo-val'), hint: $('hud-hint'),
+    combo: $('hud-combo'), comboVal: $('hud-combo-val'), hint: $('hud-hint'), hintText: $('hint-text'),
+    pad: $('hud-pad'), toast: $('hud-toast'),
     start: $('scr-start'), cta: $('start-cta'), pauseScr: $('scr-pause'), over: $('scr-over'),
     overScore: $('over-score'), overNew: $('over-new'), overBest: $('over-best'), overNear: $('over-near'), overCombo: $('over-combo'),
   };
@@ -71,6 +80,10 @@ export function createHud(root, handlers) {
   $('btn-restart-pause').addEventListener('click', () => handlers.onRestart());
   $('btn-restart').addEventListener('click', () => handlers.onRestart());
 
+  let padOn = false;
+  let toastTimer = 0;
+  let isReady = false;
+
   let shownScore = -1, shownBest = -1, shownCombo = -1, comboVisible = false, lastWrite = 0;
 
   function show(node, on) {
@@ -80,8 +93,25 @@ export function createHud(root, handlers) {
   const hud = {
     el,
     ready() {
-      el.cta.textContent = 'Tap to start';
+      isReady = true;
+      el.cta.textContent = padOn ? 'Tap or press ✕' : 'Tap to start';
       el.cta.classList.add('pulse');
+    },
+
+    /** Controller present: subtle glyph, controller-aware prompts. */
+    setController(on) {
+      padOn = on;
+      root.classList.toggle('has-pad', on);
+      show(el.pad, on);
+      el.hintText.textContent = on ? 'SWIPE OR USE THE D-PAD / STICK' : 'SWIPE LEFT OR RIGHT';
+      if (isReady) el.cta.textContent = on ? 'Tap or press ✕' : 'Tap to start';
+    },
+
+    toast(text) {
+      el.toast.textContent = text;
+      el.toast.classList.add('on');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.toast.classList.remove('on'), 2200);
     },
 
     /** Called on every state change. */

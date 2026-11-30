@@ -181,6 +181,16 @@ export function createInput(target, cfg) {
     stats,
     recent,
 
+    /**
+     * Feed an intention from another device (e.g. a game controller) into
+     * the same pipeline as swipes and keys.
+     */
+    emit(intent, source) {
+      const t = performance.now();
+      if (intent === INTENT.LEFT || intent === INTENT.RIGHT) pushLane(intent, t, source);
+      else pushAction(intent, t, source);
+    },
+
     /** All pending actions, oldest first. Empties the list. */
     takeActions() {
       return actions.splice(0, actions.length);
