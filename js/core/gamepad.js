@@ -8,17 +8,18 @@
 //    drift inside the deadzone is ignored entirely.
 //  • A short cooldown stops D-pad + stick (or a bouncing stick) from
 //    doubling up.
-//  • ✕ (Cross) = start / restart / resume, OPTIONS = pause / resume.
+//  • ✕ (Cross) = start / restart / resume, OPTIONS = pause / resume,
+//    L1 = PHASE (once per press; only during an active run).
 // Steering is only sent while a run is active (canSteer); directions held
 // at other times are absorbed, so nothing fires the moment play resumes.
 //
 // Standard mapping (what Safari and Chrome report for a DualShock 4):
-//   buttons[0] ✕   buttons[9] OPTIONS   buttons[14] D-pad ←   buttons[15] D-pad →
+//   buttons[0] ✕   buttons[4] L1   buttons[9] OPTIONS   buttons[14] D-pad ←   buttons[15] D-pad →
 //   axes[0] left stick X (−1 left … +1 right)
 
 import { INTENT } from './input.js';
 
-const BTN = { CROSS: 0, OPTIONS: 9, LEFT: 14, RIGHT: 15 };
+const BTN = { CROSS: 0, L1: 4, OPTIONS: 9, LEFT: 14, RIGHT: 15 };
 
 export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect }) {
   const supported = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function';
@@ -35,7 +36,7 @@ export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect })
     sent: 0,           // inputs sent this session
   };
 
-  const prev = { cross: false, options: false, left: false, right: false };
+  const prev = { cross: false, options: false, l1: false, left: false, right: false };
   let stickDir = 0;    // -1 / 0 / +1 latched stick direction
   let lastLaneAt = -1e9;
 
@@ -69,6 +70,7 @@ export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect })
     const b = pad ? pad.buttons : [];
     prev.cross = pressed(b[BTN.CROSS]);
     prev.options = pressed(b[BTN.OPTIONS]);
+    prev.l1 = pressed(b[BTN.L1]);
     prev.left = pressed(b[BTN.LEFT]);
     prev.right = pressed(b[BTN.RIGHT]);
     const x = pad && pad.axes && pad.axes.length ? pad.axes[0] : 0;
@@ -105,6 +107,7 @@ export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect })
     const b = pad.buttons || [];
     const cross = pressed(b[BTN.CROSS]);
     const options = pressed(b[BTN.OPTIONS]);
+    const l1 = pressed(b[BTN.L1]);
     const left = pressed(b[BTN.LEFT]);
     const right = pressed(b[BTN.RIGHT]);
     const x = pad.axes && pad.axes.length ? pad.axes[0] : 0;
@@ -133,9 +136,11 @@ export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect })
     // ---- Buttons (press edges only)
     if (cross && !prev.cross) send(INTENT.CONFIRM, now);
     if (options && !prev.options) send(INTENT.PAUSE, now);
+    if (l1 && !prev.l1 && canSteer()) send(INTENT.PHASE, now);
 
     prev.cross = cross;
     prev.options = options;
+    prev.l1 = l1;
     prev.left = left;
     prev.right = right;
 
@@ -145,6 +150,7 @@ export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect })
     if (stickDir) held += stickDir < 0 ? 'stick◀ ' : 'stick▶ ';
     if (cross) held += '✕ ';
     if (options) held += 'OPT ';
+    if (l1) held += 'L1 ';
     info.held = held.trim();
   }
 

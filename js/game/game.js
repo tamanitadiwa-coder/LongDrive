@@ -46,9 +46,24 @@ export function createGame(assets) {
     seed: 1,
     showHitboxes: false,
     trafficEnabled: true, // debug/testing switch
-    hooks: { nearMiss: null, crash: null, over: null },
+    hooks: { nearMiss: null, crash: null, over: null, phase: null },
     result: null,
+    // PHASE ability state (see CONFIG.phase)
+    phase: {
+      capacity: 1,   // charges per run (unlocked through career progression)
+      charges: 1,    // charges left this run
+      active: false,
+      left: 0,       // seconds of immunity left
+      grace: 0,      // seconds spent ghosted past the end while still inside a car
+      relock: 0,     // seconds before another activation is accepted
+      used: 0,
+      burst: 0,      // start / end visual pulses (1 → 0)
+      endBurst: 0,
+    },
   };
+  const phcfg = CONFIG.phase;
+  const latHist = new Float32Array(10); // recent lateral positions for the ghost trail
+  let histTick = 0;
 
   const speedAt = (t) => pcfg.startSpeed + (pcfg.maxSpeed - pcfg.startSpeed) * (1 - Math.exp(-t / pcfg.rampSec));
   const levelAt = (t) => 1 - Math.exp(-t / (pcfg.rampSec * 0.8));
@@ -77,6 +92,12 @@ export function createGame(assets) {
     g.crashT = 0;
     g.flash = g.shake = g.nearFlash = 0;
     g.result = null;
+    const ph = g.phase;
+    ph.charges = ph.capacity;
+    ph.active = false;
+    ph.left = ph.grace = ph.relock = ph.burst = ph.endBurst = 0;
+    ph.used = 0;
+    latHist.fill(0);
     player.reset();
     scoring.reset();
     traffic.reset(rng);
@@ -97,7 +118,58 @@ export function createGame(assets) {
     env.reset(rng, keepDist);
     g.mode = 'run';
     g.speed = speedAt(0);
+    // Unique id for this run, used to record its score exactly once.
+    g.runStamp = Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
   };
+
+  // ---------- PHASE ----------
+  /** Charges per run, from progression. Never above the hard cap. */
+  g.setPhaseCapacity = (n) => {
+    const cap = Math.max(1, Math.min(phcfg.maxCapacity, Math.floor(n) || 1));
+    g.phase.capacity = cap;
+    if (g.mode !== 'run') g.phase.charges = cap;
+  };
+
+  /** Returns true if Phase started. Only during an active run, never stacked. */
+  g.activatePhase = () => {
+    const ph = g.phase;
+    if (g.mode !== 'run' || ph.active || ph.charges <= 0 || ph.relock > 0) return false;
+    ph.charges -= 1;
+    ph.used += 1;
+    ph.active = true;
+    ph.left = phcfg.durationSec;
+    ph.grace = 0;
+    ph.burst = 1;
+    if (g.hooks.phase) g.hooks.phase('start');
+    return true;
+  };
+
+  function insideAnyCar() {
+    const cars = traffic.cars;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      if (Math.abs(c.lat - player.lat) < (c.w * HIT_W + P.w * HIT_W) / 2 && Math.abs(c.z - g.dist) < (c.len * HIT_L + P.l * HIT_L) / 2) return true;
+    }
+    return false;
+  }
+
+  function updatePhase(dt) {
+    const ph = g.phase;
+    if (ph.relock > 0) ph.relock = Math.max(0, ph.relock - dt);
+    if (!ph.active) return;
+    ph.left -= dt;
+    if (ph.left > 0) return;
+    ph.left = 0;
+    // Never end inside a car: stay ghosted until clear, but only briefly.
+    if (insideAnyCar() && ph.grace < phcfg.maxGraceSec) {
+      ph.grace += dt;
+      return;
+    }
+    ph.active = false;
+    ph.relock = phcfg.relockSec;
+    ph.endBurst = 1;
+    if (g.hooks.phase) g.hooks.phase('end');
+  }
 
   // ---------- Simulation ----------
   g.update = (dt, lanes) => {
@@ -106,6 +178,8 @@ export function createGame(assets) {
     if (g.flash > 0) g.flash = Math.max(0, g.flash - dt * 3.2);
     if (g.shake > 0) g.shake = Math.max(0, g.shake - dt * 2.4);
     if (g.nearFlash > 0) g.nearFlash = Math.max(0, g.nearFlash - dt * 3.5);
+    if (g.phase.burst > 0) g.phase.burst = Math.max(0, g.phase.burst - dt * 2.6);
+    if (g.phase.endBurst > 0) g.phase.endBurst = Math.max(0, g.phase.endBurst - dt * 3.2);
 
     if (g.mode === 'over') {
       player.prevLat = player.lat;
@@ -137,8 +211,13 @@ export function createGame(assets) {
     env.update(g.dist);
     traffic.update(wdt, g.dist, g.runTime, levelAt(g.runTime), speedAt, P.l, g.mode === 'run' && g.trafficEnabled);
 
+    if ((histTick = (histTick + 1) % 2) === 0) {
+      latHist.copyWithin(1, 0);
+      latHist[0] = player.lat;
+    }
     if (g.mode !== 'run') return;
     scoring.update(dt, metres);
+    updatePhase(dt);
     checkTraffic();
   };
 
@@ -150,10 +229,14 @@ export function createGame(assets) {
       const c = cars[i];
       const d = c.z - g.dist;
       const dLat = Math.abs(c.lat - player.lat);
-      // Collision (forgiving boxes)
+      // Collision (forgiving boxes) — ignored while phased
       if (dLat < (c.w * HIT_W + pw * HIT_W) / 2 && Math.abs(d) < (c.len * HIT_L + pl * HIT_L) / 2) {
-        crash(c);
-        return;
+        if (g.phase.active) {
+          c.phased = true; // passed through it: no near-miss reward for this car
+        } else {
+          crash(c);
+          return;
+        }
       }
       const fullLatOverlap = dLat < (c.w + pw) / 2;
       // Close call: you were heading straight for it moments before impact
@@ -167,7 +250,7 @@ export function createGame(assets) {
       // Passed safely
       if (!c.passed && d + c.len / 2 < -pl / 2) {
         c.passed = true;
-        if (c.threat || c.close) {
+        if ((c.threat || c.close) && !c.phased) {
           const pts = scoring.nearMiss();
           g.nearFlash = 1;
           g.nearSide = c.lat < player.lat ? -1 : 1;
@@ -190,7 +273,9 @@ export function createGame(assets) {
       nearMisses: scoring.nearMisses,
       bestCombo: scoring.bestCombo,
       time: g.runTime,
+      phasesUsed: g.phase.used,
     };
+    g.result.runId = g.runStamp;
     if (g.hooks.crash) g.hooks.crash(g.result);
   }
 
@@ -222,21 +307,21 @@ export function createGame(assets) {
 
   // Two layers ground each vehicle: a tight, dark contact shadow right
   // under the body and a soft car-shaped sun shadow cast to the lower right.
-  function drawShadow(ctx, rec, lat, d) {
+  function drawShadow(ctx, rec, lat, d, k = 1) {
     const K = view.K;
     const ky = (view.Yp - view.Yh) / K;
     let s = rec.contact;
     let p = K / (K + d);
     let h = s.lM * ky * Math.pow(p, LEN_EXP);
     let w = s.wM * view.pxPerM * p;
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 0.55 * k;
     ctx.drawImage(s.img, view.W * 0.5 + lat * view.pxPerM * p - w / 2, view.y(d) - h / 2, w, h);
     s = rec.shadow;
     const dd = d - 0.35;
     p = K / (K + dd);
     h = s.lM * ky * Math.pow(p, LEN_EXP);
     w = s.wM * view.pxPerM * p;
-    ctx.globalAlpha = 0.34;
+    ctx.globalAlpha = 0.34 * k;
     ctx.drawImage(s.img, view.W * 0.5 + (lat + 0.32) * view.pxPerM * p - w / 2, view.y(dd) - h / 2, w, h);
   }
 
@@ -278,7 +363,7 @@ export function createGame(assets) {
       if (d > dTop) continue;
       drawShadow(ctx, assets.vehicles[c.type], c.lat, d);
     }
-    drawShadow(ctx, assets.vehicles.player, pLat, 0);
+    drawShadow(ctx, assets.vehicles.player, pLat, 0, g.phase.active ? 0.3 : 1);
     ctx.globalAlpha = 1;
 
     // Vehicles far → near, player at its depth
@@ -327,7 +412,39 @@ export function createGame(assets) {
       }
       ctx.globalAlpha = 1;
     }
-    drawVehicle(ctx, rec, rec.sprites.white, lat, 0, tilt);
+    const ph = g.phase;
+    if (ph.active) {
+      // Ghost trail: fading copies stream back from the car
+      for (let k = 1; k <= 3; k++) {
+        ctx.globalAlpha = 0.18 / k;
+        drawVehicle(ctx, rec, rec.sprites.white, latHist[k * 2] || lat, -k * 1.1, tilt);
+      }
+      // Ice-blue aura (additive), gently pulsing
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.4 + 0.12 * Math.sin(g.time * 10);
+      drawVehicle(ctx, rec.glowRec, rec.glow, lat, 0, tilt);
+      ctx.globalCompositeOperation = 'source-over';
+      // Semi-transparent body; flickers near the end so it never surprises
+      const warning = ph.grace > 0 || ph.left < phcfg.warnSec;
+      ctx.globalAlpha = warning && Math.floor(g.time * 14) % 2 === 0 ? 0.85 : 0.55;
+      drawVehicle(ctx, rec, rec.sprites.white, lat, 0, tilt);
+      ctx.globalAlpha = 1;
+    } else {
+      drawVehicle(ctx, rec, rec.sprites.white, lat, 0, tilt);
+    }
+    // Start / end pulses: an expanding ice-blue ring around the car
+    if (ph.burst > 0 || ph.endBurst > 0) {
+      const start = ph.burst > 0;
+      const b = start ? ph.burst : ph.endBurst;
+      const grow = 1 - b;
+      const rx = (P.w / 2 + 0.5 + grow * (start ? 2.6 : 1.4)) * view.pxPerM;
+      const ry = rx * 1.75 * ((view.Yp - view.Yh) / (view.K * view.pxPerM));
+      ctx.beginPath();
+      ctx.ellipse(view.x(lat, 0), view.Yp, rx, ry, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = start ? 'rgba(111,227,255,' + (b * 0.9).toFixed(3) + ')' : 'rgba(220,248,255,' + (b * 0.7).toFixed(3) + ')';
+      ctx.lineWidth = start ? 3 : 2;
+      ctx.stroke();
+    }
     // Near-miss accent: a brief lime line along the passing side
     if (g.nearFlash > 0) {
       const xSide = view.x(lat + g.nearSide * (P.w / 2 + 0.25), 0);

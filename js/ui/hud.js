@@ -7,6 +7,13 @@
 
 const fmt = (n) => Math.floor(n).toLocaleString('en-US');
 
+// PHASE glyph: an arrow with two fading echoes (original)
+const PHASE_SVG = `
+<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor">
+<path d="M12 2.5 19 9.5h-4.2L12 6.7 9.2 9.5H5z"/>
+<path d="M12 9 19 16h-4.2L12 13.2 9.2 16H5z" opacity=".55"/>
+<path d="M12 15.5 19 22.5h-4.2L12 19.7 9.2 22.5H5z" opacity=".25"/></g></svg>`;
+
 // Original controller glyph (generic, unbranded)
 const PAD_SVG = `
 <svg viewBox="0 0 40 26" aria-hidden="true"><path fill="currentColor" d="M10 2h20c5 0 8 4 9 10l1 7c.4 3-2.6 5.5-5.3 3.8L29 19H11l-5.7 3.8C2.6 24.5-.4 22 0 19l1-7C2 6 5 2 10 2Zm-1 6v3H6v3h3v3h3v-3h3v-3h-3V8H9Zm20 0.5a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Zm-4 3.6a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Z"/></svg>`;
@@ -36,11 +43,19 @@ export function createHud(root, handlers) {
     <div id="hud-popups"><div class="popup"></div><div class="popup"></div><div class="popup"></div><div class="popup"></div></div>
     <div id="hud-hint">${HINT_SVG}<p id="hint-text">SWIPE LEFT OR RIGHT</p></div>
     <div id="hud-pad" aria-hidden="true">${PAD_SVG}</div>
+    <div id="hud-phase-wrap">
+      <button class="phase-btn" id="hud-phase" type="button" tabindex="-1" aria-label="Phase">
+        <svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="29"/><circle class="arc" id="phase-arc" cx="32" cy="32" r="29"/></svg>
+        <span class="glyph">${PHASE_SVG}</span>
+      </button>
+      <p class="phase-label"><span class="nm">PHASE</span> <b id="phase-left">1</b><span class="mx" id="phase-max">/1</span></p>
+    </div>
     <div id="hud-toast" role="status" aria-live="polite"></div>
 
     <section class="screen" id="scr-start">
       <h1 class="wordmark">Long<span>Drive</span></h1>
       <p class="cta" id="start-cta">Loading…</p>
+      <p class="career" id="start-career"></p>
     </section>
 
     <section class="screen dim" id="scr-pause">
@@ -48,6 +63,7 @@ export function createHud(root, handlers) {
       <button class="btn primary" id="btn-resume" type="button">Resume</button>
       <button class="btn ghost" id="btn-restart-pause" type="button">Restart</button>
       <p class="pad-hint">✕ or OPTIONS to resume</p>
+      <p class="credit">LongDrive · TAMANY.TECH</p>
     </section>
 
     <section class="screen dim" id="scr-over">
@@ -59,6 +75,8 @@ export function createHud(root, handlers) {
         <div><dt>NEAR MISSES</dt><dd id="over-near">0</dd></div>
         <div><dt>TOP COMBO</dt><dd id="over-combo">—</dd></div>
       </dl>
+      <p class="unlock" id="over-unlock"></p>
+      <p class="career" id="over-career"></p>
       <button class="btn primary" id="btn-restart" type="button">Restart</button>
       <p class="pad-hint">Press ✕ to restart</p>
     </section>
@@ -69,6 +87,8 @@ export function createHud(root, handlers) {
     pause: $('hud-pause'), score: $('hud-score'), scoreVal: $('hud-score-val'), bestVal: $('hud-best-val'),
     combo: $('hud-combo'), comboVal: $('hud-combo-val'), hint: $('hud-hint'), hintText: $('hint-text'),
     pad: $('hud-pad'), toast: $('hud-toast'),
+    phaseWrap: $('hud-phase-wrap'), phaseBtn: $('hud-phase'), phaseArc: $('phase-arc'), phaseLeft: $('phase-left'), phaseMax: $('phase-max'),
+    startCareer: $('start-career'), overUnlock: $('over-unlock'), overCareer: $('over-career'),
     start: $('scr-start'), cta: $('start-cta'), pauseScr: $('scr-pause'), over: $('scr-over'),
     overScore: $('over-score'), overNew: $('over-new'), overBest: $('over-best'), overNear: $('over-near'), overCombo: $('over-combo'),
   };
@@ -76,6 +96,14 @@ export function createHud(root, handlers) {
   let popIdx = 0;
 
   el.pause.addEventListener('click', () => handlers.onPause());
+  // Phase reacts on touch-down (no waiting for the finger to lift).
+  el.phaseBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    handlers.onPhase();
+  });
+  const ARC_LEN = 2 * Math.PI * 29;
+  el.phaseArc.style.strokeDasharray = ARC_LEN.toFixed(2);
+  let phaseKey = '';
   $('btn-resume').addEventListener('click', () => handlers.onResume());
   $('btn-restart-pause').addEventListener('click', () => handlers.onRestart());
   $('btn-restart').addEventListener('click', () => handlers.onRestart());
@@ -121,6 +149,7 @@ export function createHud(root, handlers) {
       show(el.pauseScr, state === 'paused');
       show(el.over, state === 'gameOver');
       show(el.pause, state === 'playing');
+      show(el.phaseWrap, state === 'playing');
       show(el.score, state !== 'boot');
       if (state === 'ready' || state === 'playing') {
         show(el.hint, true);
@@ -160,10 +189,11 @@ export function createHud(root, handlers) {
     },
 
     /** "+points" pop-up at a screen position. */
-    popup(points, x, y) {
+    popup(points, x, y, text) {
       const p = popups[popIdx];
       popIdx = (popIdx + 1) % popups.length;
-      p.textContent = '+' + points;
+      p.textContent = text || '+' + points;
+      p.classList.toggle('ice', !!text);
       p.style.left = x + 'px';
       p.style.top = y + 'px';
       p.classList.remove('go');
@@ -171,7 +201,30 @@ export function createHud(root, handlers) {
       p.classList.add('go');
     },
 
-    gameOver(result, best, isNew) {
+    /** Phase button + "PHASE n/max" readout. Cheap: only touches the DOM on change. */
+    setPhase(charges, capacity, active, frac, locked) {
+      const st = active ? 'active' : charges > 0 && !locked ? 'ready' : charges > 0 ? 'locked' : 'empty';
+      const key = charges + '|' + capacity + '|' + st;
+      if (key !== phaseKey) {
+        phaseKey = key;
+        el.phaseLeft.textContent = String(charges);
+        el.phaseMax.textContent = '/' + capacity;
+        el.phaseWrap.dataset.state = st;
+        el.phaseBtn.setAttribute('aria-label', `Phase, ${charges} of ${capacity} left`);
+        if (!active) el.phaseArc.style.strokeDashoffset = st === 'empty' ? ARC_LEN.toFixed(2) : '0';
+      }
+      if (active) el.phaseArc.style.strokeDashoffset = (ARC_LEN * (1 - frac)).toFixed(2);
+    },
+
+    /** Career line on the start screen. */
+    setCareer(text) {
+      el.startCareer.textContent = text;
+    },
+
+    gameOver(result, best, isNew, career) {
+      el.overUnlock.textContent = career && career.unlocked ? `PHASE UPGRADED · ${career.capacity}/${career.capacity}` : '';
+      show(el.overUnlock, !!(career && career.unlocked));
+      el.overCareer.textContent = career ? career.line : '';
       el.overScore.textContent = fmt(result.score);
       el.overBest.textContent = fmt(best);
       el.overNear.textContent = String(result.nearMisses);

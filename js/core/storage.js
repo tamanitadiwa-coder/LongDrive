@@ -8,6 +8,12 @@
 //    never breaks older saves. `migrate()` handles real format changes.
 //  • Only write at meaningful moments (run ends, setting changes) —
 //    never every frame.
+//  • A backup copy is written alongside the main save. If the main copy is
+//    ever missing or corrupt, the backup restores it; values that can only
+//    grow (best score, career score, unlocked Phase capacity) take the
+//    higher of the two, so progress can't silently go backwards.
+//  • Each run is recorded at most once (by its run id), so reloads or a
+//    repeated callback can never add the same score twice.
 
 function defaults(schemaVersion) {
   return {
@@ -21,7 +27,22 @@ function defaults(schemaVersion) {
       nearMisses: 0,
       bestCombo: 0,
     },
+    career: {
+      score: 0,          // total score across all finished runs
+      phaseCapacity: 1,  // permanently unlocked Phase charges per run
+      lastRunId: '',     // id of the last recorded run (duplicate guard)
+    },
   };
+}
+
+function parseSave(raw, schemaVersion) {
+  if (!raw) return null;
+  let saved = JSON.parse(raw); // throws on corrupt JSON
+  if (!isPlainObject(saved)) throw new Error('save is not an object');
+  if (saved.version !== schemaVersion) saved = migrate(saved, saved.version);
+  const data = mergeInto(defaults(schemaVersion), saved);
+  data.version = schemaVersion;
+  return data;
 }
 
 function isPlainObject(v) {
@@ -62,27 +83,46 @@ export function createStorage({ key, schemaVersion }) {
   let data = defaults(schemaVersion);
   let loadError = null;
 
+  const backupKey = key + '.bak';
+  let restoredFromBackup = false;
+
   if (available) {
+    let main = null;
+    let backup = null;
     try {
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        let saved = JSON.parse(raw);
-        if (isPlainObject(saved) && saved.version !== schemaVersion) {
-          saved = migrate(saved, saved.version);
-        }
-        data = mergeInto(defaults(schemaVersion), saved);
-        data.version = schemaVersion;
-      }
+      main = parseSave(localStorage.getItem(key), schemaVersion);
     } catch (err) {
       loadError = String(err && err.message ? err.message : err);
-      data = defaults(schemaVersion); // corrupt save → start clean, don't crash
     }
+    try {
+      backup = parseSave(localStorage.getItem(backupKey), schemaVersion);
+    } catch (_) { /* ignore a bad backup */ }
+
+    if (main) {
+      data = main;
+      if (backup) {
+        // Monotonic values: never go backwards.
+        data.best = Math.max(data.best, backup.best);
+        if (backup.career.score > data.career.score) {
+          data.career.score = backup.career.score;
+          data.career.lastRunId = backup.career.lastRunId;
+        }
+        data.career.phaseCapacity = Math.max(data.career.phaseCapacity, backup.career.phaseCapacity);
+        data.stats.runs = Math.max(data.stats.runs, backup.stats.runs);
+      }
+    } else if (backup) {
+      data = backup; // main copy missing or corrupt → restore from backup
+      restoredFromBackup = true;
+    }
+    // corrupt/missing both → defaults (never crash)
   }
 
   function save() {
     if (!available) return false;
     try {
-      localStorage.setItem(key, JSON.stringify(data));
+      const json = JSON.stringify(data);
+      localStorage.setItem(key, json);
+      localStorage.setItem(backupKey, json);
       return true;
     } catch (_) {
       return false; // quota or private mode — fail quietly
@@ -96,14 +136,25 @@ export function createStorage({ key, schemaVersion }) {
     get loadError() {
       return loadError;
     },
+    get restoredFromBackup() {
+      return restoredFromBackup;
+    },
     /** Read-only view for display. Change data through the methods below. */
     get data() {
       return data;
     },
 
-    /** Records a finished run. Returns true if it is a new personal best. */
+    /**
+     * Records a finished run once. Returns { isBest, duplicate }.
+     * `extra.runId` (unique per run) stops the same run counting twice.
+     */
     recordRun(score, extra) {
+      if (extra && extra.runId && extra.runId === data.career.lastRunId) {
+        return { isBest: false, duplicate: true };
+      }
       data.stats.runs += 1;
+      if (Number.isFinite(score) && score > 0) data.career.score += Math.floor(score);
+      if (extra && extra.runId) data.career.lastRunId = String(extra.runId);
       if (extra) {
         if (Number.isFinite(extra.nearMisses)) data.stats.nearMisses += extra.nearMisses;
         if (Number.isFinite(extra.bestCombo) && extra.bestCombo > data.stats.bestCombo) data.stats.bestCombo = extra.bestCombo;
@@ -111,7 +162,16 @@ export function createStorage({ key, schemaVersion }) {
       const isBest = Number.isFinite(score) && score > data.best;
       if (isBest) data.best = Math.floor(score);
       save();
-      return isBest;
+      return { isBest, duplicate: false };
+    },
+
+    /** Raises the unlocked Phase capacity (never lowers it). Returns true if it changed. */
+    raisePhaseCapacity(n, max) {
+      const next = Math.min(max, Math.max(data.career.phaseCapacity, Math.floor(n)));
+      if (next === data.career.phaseCapacity) return false;
+      data.career.phaseCapacity = next;
+      save();
+      return true;
     },
 
     setSetting(name, value) {
@@ -125,7 +185,7 @@ export function createStorage({ key, schemaVersion }) {
     reset() {
       data = defaults(schemaVersion);
       if (available) {
-        try { localStorage.removeItem(key); } catch (_) { /* ignore */ }
+        try { localStorage.removeItem(key); localStorage.removeItem(backupKey); } catch (_) { /* ignore */ }
       }
     },
   };

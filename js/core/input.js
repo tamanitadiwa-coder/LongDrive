@@ -22,6 +22,7 @@ export const INTENT = Object.freeze({
   RIGHT: 'right',
   CONFIRM: 'confirm',
   PAUSE: 'pause',
+  PHASE: 'phase',
 });
 
 const KEYMAP = Object.freeze({
@@ -33,6 +34,8 @@ const KEYMAP = Object.freeze({
   Enter: INTENT.CONFIRM,
   Escape: INTENT.PAUSE,
   KeyP: INTENT.PAUSE,
+  ShiftLeft: INTENT.PHASE,
+  ShiftRight: INTENT.PHASE,
 });
 
 // Event timestamps should share performance.now()'s clock; guard against

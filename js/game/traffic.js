@@ -101,6 +101,7 @@ export function createTraffic(tcfg, laneWidth) {
       car.threat = false;
       car.close = false;
       car.passed = false;
+      car.phased = false;
       cars.push(car);
       stats.spawned++;
     }

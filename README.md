@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.2: controller support (v0.2.2).
+**Status:** Stage 2.1 complete (v0.2.3): vehicle redesign, controller support, PHASE ability and progression, TAMANY.TECH opening.
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -18,6 +18,36 @@ Three lanes, endless traffic. Swipe to change lanes, survive as long as you can.
 - **Difficulty:** speed rises from 108 to about 209 km/h, and traffic gets denser with more side-by-side pairs.
 - **Fairness:** every new car is checked before it appears, so the player always has a reachable free lane. Collision boxes are slightly smaller than the cars.
 - **Scenery:** the route blends through coast, cliffs, forest and bridge zones. Everything is anchored to real road distance, so nothing loops.
+
+## PHASE
+
+PHASE is a limited emergency ability: for 1.8 s the car turns ghostly (ice-blue aura, short trail) and passes through traffic.
+
+- **Activate:** the PHASE button (bottom right), **Shift**, or **L1** on a controller. One press uses one charge, and holding never repeats.
+- **Limits:**
+  - It can't be activated while already active, paused, crashed or on a menu.
+  - There is a 0.3 s lock-out after it ends.
+  - The car flickers for its last 0.45 s.
+- **Ending inside a car:** if PHASE runs out while you're inside a car, you stay ghosted until clear, capped at 0.8 s.
+- **No bonus:** passing *through* a car earns no near-miss points.
+- **Progression:** capacity is earned through **career score**, the total of all finished runs. The milestones are in `CONFIG.phase.unlocks`:
+
+  | Career score | Charges per run |
+  |---|---|
+  | 0 | 1 |
+  | 10,000 | 2 |
+  | 30,000 | 3 (maximum) |
+
+  Unlocks are permanent and every run starts full. Each run is recorded once, by its run id. The save keeps a backup copy, so lost or corrupt data can't take unlocks away.
+
+## Opening
+
+On a fresh launch, a short TAMANY.TECH sequence plays (about 2.6 s, while the game loads), then the start screen appears.
+
+- A tap skips it once the game is ready.
+- It is skipped for the rest of the session.
+- `?splash=0` skips it.
+- It is pure HTML/CSS, so it shows instantly and works offline.
 
 ## Deployment (GitHub Pages)
 
@@ -66,6 +96,7 @@ Optional flags:
 | Touch | Swipe left / right (one swipe = one lane) | Tap (start), Restart button (after a crash) | Pause button, or automatic when the app is hidden |
 | Keyboard | ← → or A / D | Space / Enter | Esc / P |
 | Controller (e.g. PS4 DualShock 4) | D-pad ← → or left stick | ✕ (Cross) | OPTIONS |
+| PHASE | Button (bottom right) · Shift · L1 | | |
 
 **Controller notes**
 
@@ -109,6 +140,7 @@ js/game/traffic.js      spawning and movement
 js/game/fairness.js     "is there always a way through?" check
 js/game/player.js       lane changes, tilt, edge bump
 js/game/scoring.js      distance, near misses, combos
+js/game/progression.js  PHASE capacity from career score
 js/game/assets.js       SVG art → ready-to-draw images
 js/game/rng.js          seeded random numbers
 js/ui/hud.js            HUD, start / pause / game-over screens

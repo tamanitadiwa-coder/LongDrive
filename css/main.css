@@ -21,6 +21,7 @@
   --silver: #b8bcc2;
   --white: #ffffff;
   --lime: #c6ff00; /* accent — use sparingly */
+  --ice: #6fe3ff;  /* PHASE + studio accent */
 
   /* Safe-area insets (notch, Dynamic Island, home indicator). */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -477,7 +478,7 @@ body {
 
 #hud-pad {
   position: absolute;
-  right: calc(var(--safe-right) + 16px);
+  left: calc(var(--safe-left) + 16px);
   bottom: calc(var(--safe-bottom) + 18px);
   width: 26px;
   color: var(--silver);
@@ -525,4 +526,283 @@ body {
 }
 .has-pad .pad-hint {
   display: block;
+}
+
+/* ================= PHASE ================= */
+
+#hud-phase-wrap {
+  position: absolute;
+  right: calc(var(--safe-right) + 16px);
+  bottom: calc(var(--safe-bottom) + 22px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+#hud-phase-wrap.on {
+  opacity: 1;
+}
+.phase-btn {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(10, 14, 17, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(111, 227, 255, 0.18);
+  color: var(--ice);
+  cursor: pointer;
+  pointer-events: none;
+  transition: transform 0.12s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+}
+#hud-phase-wrap.on .phase-btn {
+  pointer-events: auto;
+}
+.phase-btn:active {
+  transform: scale(0.94);
+}
+.phase-btn .ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.phase-btn .ring circle {
+  fill: none;
+  stroke-width: 3;
+}
+.phase-btn .ring .track {
+  stroke: rgba(255, 255, 255, 0.1);
+}
+.phase-btn .ring .arc {
+  stroke: var(--ice);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.08s linear;
+}
+.phase-btn .glyph {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.phase-btn .glyph svg {
+  width: 26px;
+  height: 26px;
+}
+.phase-label {
+  margin: 0;
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--silver);
+  white-space: nowrap;
+}
+.phase-label .nm {
+  color: var(--ice);
+}
+.phase-label b {
+  font-family: var(--display);
+  font-weight: 800;
+  font-style: italic;
+  font-size: 15px;
+  letter-spacing: 0;
+  color: var(--white);
+}
+.phase-label .mx {
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0;
+  color: rgba(184, 188, 194, 0.6);
+}
+/* states */
+#hud-phase-wrap[data-state='active'] .phase-btn {
+  box-shadow: inset 0 0 0 1px rgba(111, 227, 255, 0.5), 0 0 18px rgba(111, 227, 255, 0.35);
+}
+#hud-phase-wrap[data-state='locked'] .phase-btn {
+  opacity: 0.6;
+}
+#hud-phase-wrap[data-state='empty'] .phase-btn {
+  opacity: 0.32;
+  color: var(--silver);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+#hud-phase-wrap[data-state='empty'] .phase-label b {
+  color: rgba(184, 188, 194, 0.6);
+}
+
+/* +PHASE pop-up uses the ice accent */
+#hud-popups .popup.ice {
+  color: var(--ice);
+  font-size: 18px;
+  letter-spacing: 0.12em;
+}
+
+/* Career / unlock lines */
+.career {
+  margin: 0;
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: rgba(184, 188, 194, 0.75);
+  text-align: center;
+}
+#scr-start .career {
+  margin-top: 4px;
+}
+.unlock {
+  display: none;
+  margin: 0;
+  padding: 5px 10px 4px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(111, 227, 255, 0.55);
+  color: var(--ice);
+  font-weight: 800;
+  font-style: italic;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  animation: unlock-in 0.6s ease-out;
+}
+.unlock.on {
+  display: block;
+}
+@keyframes unlock-in {
+  0% { opacity: 0; transform: translateY(4px); }
+  100% { opacity: 1; transform: none; }
+}
+.credit {
+  position: absolute;
+  bottom: calc(var(--safe-bottom) + 18px);
+  margin: 0;
+  font-weight: 600;
+  font-size: 9.5px;
+  letter-spacing: 0.24em;
+  color: rgba(184, 188, 194, 0.5);
+  text-transform: uppercase;
+}
+
+/* ================= Opening (TAMANY.TECH) ================= */
+
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 150; /* below the start-up error box (200) */
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--display);
+  transition: opacity 0.45s ease;
+}
+#splash.out {
+  opacity: 0;
+  pointer-events: none;
+}
+.sp-brand,
+.sp-title {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sp-brand {
+  opacity: 0;
+  animation: sp-brand 1.75s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s forwards;
+}
+.sp-powered {
+  margin: 0 0 10px;
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0.42em;
+  padding-left: 0.42em;
+  color: rgba(184, 188, 194, 0.8);
+}
+.sp-name {
+  margin: 0;
+  font-weight: 600;
+  font-size: 21px;
+  letter-spacing: 0.34em;
+  padding-left: 0.34em;
+  color: var(--white);
+  animation: sp-track 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.15s both;
+}
+.sp-name span {
+  color: var(--ice);
+}
+.sp-line {
+  display: block;
+  width: 120px;
+  height: 1px;
+  margin-top: 16px;
+  background: linear-gradient(90deg, rgba(111, 227, 255, 0), var(--ice), rgba(111, 227, 255, 0));
+  transform: scaleX(0);
+  animation: sp-line 0.9s ease-out 0.55s forwards;
+}
+.sp-title {
+  opacity: 0;
+  animation: sp-title 0.55s ease-out 1.85s forwards;
+}
+.sp-title .wordmark {
+  margin: 0;
+}
+.sp-load {
+  position: relative;
+  display: block;
+  width: 72px;
+  height: 2px;
+  margin-top: 22px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+#splash.loading .sp-load {
+  opacity: 1;
+}
+.sp-load::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  background: var(--ice);
+  animation: sp-load 1s ease-in-out infinite;
+}
+@keyframes sp-brand {
+  0% { opacity: 0; transform: translateY(6px); }
+  30% { opacity: 1; transform: none; }
+  78% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes sp-track {
+  0% { letter-spacing: 0.6em; padding-left: 0.6em; }
+  100% { letter-spacing: 0.34em; padding-left: 0.34em; }
+}
+@keyframes sp-line {
+  to { transform: scaleX(1); }
+}
+@keyframes sp-title {
+  0% { opacity: 0; transform: scale(1.03); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sp-load {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}
+/* Same session: no brand sequence, just the title until the game is ready */
+.splash-quick .sp-brand {
+  display: none;
+}
+.splash-quick .sp-title {
+  animation-delay: 0s;
+  animation-duration: 0.2s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sp-name { animation: none; }
+  .sp-brand { animation-duration: 1.4s; }
 }

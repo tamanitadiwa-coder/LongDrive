@@ -59,14 +59,13 @@ function makeShadow(wM, lM) {
   return { img: c, wM: wM + pad * 2, lM: lM + pad * 2 };
 }
 
-function makeVehicleShadow(sprite, wM, lM) {
+function makeVehicleShadow(sprite, wM, lM, color = '#000', pad = 0.8) {
   const ppm = 3.5; // very low resolution → drawn enlarged it becomes a soft blur
-  const pad = 0.8;
   const c = canvas((wM + pad * 2) * ppm, (lM + pad * 2) * ppm);
   const g = c.getContext('2d');
   g.drawImage(sprite, pad * ppm, pad * ppm, wM * ppm, lM * ppm);
   g.globalCompositeOperation = 'source-in';
-  g.fillStyle = '#000';
+  g.fillStyle = color;
   g.fillRect(0, 0, c.width, c.height);
   return { img: c, wM: wM + pad * 2, lM: lM + pad * 2 };
 }
@@ -141,6 +140,13 @@ export async function loadAssets({ version, pxPerMetre }) {
     const v = vehicles[type];
     v.contact = v.shadow;
     v.shadow = makeVehicleShadow(v.sprites[v.colors[0]], v.wM, v.lM);
+  }
+  // PHASE aura: a soft ice-blue halo made from the player car's silhouette.
+  {
+    const pv = vehicles.player;
+    const glow = makeVehicleShadow(pv.sprites.white, pv.wM, pv.lM, '#6fe3ff', 1.1);
+    pv.glow = glow.img;
+    pv.glowRec = { wM: glow.wM, lM: glow.lM };
   }
 
   // Motion streak (behind the player car): vertical fade, white.

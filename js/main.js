@@ -15,6 +15,7 @@ import { createGamepad } from './core/gamepad.js';
 import { loadAssets } from './game/assets.js';
 import { createGame } from './game/game.js';
 import { createHud } from './ui/hud.js';
+import { capacityFor, nextUnlock } from './game/progression.js';
 
 const stage = document.getElementById('stage');
 const canvas = document.getElementById('view');
@@ -36,7 +37,35 @@ const hud = createHud(document.getElementById('ui'), {
   onPause: () => { if (state.is(STATES.PLAYING) && game.mode === 'run') state.go(STATES.PAUSED); },
   onResume: () => { if (state.is(STATES.PAUSED)) state.go(STATES.PLAYING); },
   onRestart: () => restart(),
+  onPhase: () => tryPhase(),
 });
+
+// ---------- PHASE + progression ----------
+
+const PH = CONFIG.phase;
+const fmtN = (n) => Math.floor(n).toLocaleString('en-US');
+
+function tryPhase() {
+  // Only during an active run: never while paused, crashed or on a menu.
+  if (game && state.is(STATES.PLAYING) && game.mode === 'run') game.activatePhase();
+}
+
+/** Unlocked capacity from the save (never lower than the career milestones). */
+function syncCapacity() {
+  const fromCareer = capacityFor(storage.data.career.score, PH.unlocks, PH.maxCapacity);
+  storage.raisePhaseCapacity(fromCareer, PH.maxCapacity);
+  const cap = Math.min(PH.maxCapacity, storage.data.career.phaseCapacity);
+  if (game) game.setPhaseCapacity(cap);
+  return cap;
+}
+
+function careerLine(cap) {
+  const next = nextUnlock(cap, PH.unlocks, PH.maxCapacity);
+  const total = storage.data.career.score;
+  return next
+    ? `CAREER ${fmtN(total)} · PHASE ${next.charges} AT ${fmtN(next.careerScore)}`
+    : `CAREER ${fmtN(total)} · PHASE ${cap}/${cap} MAX`;
+}
 hud.setState(STATES.BOOT);
 
 function restart() {
@@ -63,10 +92,46 @@ const pad = createGamepad({
   },
 });
 
+// ---------- Opening splash ----------
+// Runs while the art loads. Ends once BOTH the game is ready and the
+// sequence has played (~2.6 s on a fresh launch; instantly in the same
+// session). A tap skips the rest as soon as the game is ready.
+
+const splash = document.getElementById('splash');
+let splashOpen = !!splash;
+let assetsReady = false;
+let splashSkip = false;
+const SPLASH_MIN_MS = document.documentElement.classList.contains('splash-quick') ? 0 : 2600;
+
+function endSplash() {
+  if (!splashOpen) return;
+  if (!assetsReady) {
+    splash.classList.add('loading'); // show the slim loading bar only if we're actually waiting
+    return;
+  }
+  const wait = splashSkip ? 0 : SPLASH_MIN_MS - performance.now();
+  if (wait > 0) {
+    setTimeout(endSplash, wait);
+    return;
+  }
+  splashOpen = false;
+  try { sessionStorage.setItem('longdrive.splashSeen', '1'); } catch (_) { /* ignore */ }
+  splash.classList.add('out');
+  setTimeout(() => splash.remove(), 500);
+}
+if (splash) {
+  splash.addEventListener('pointerdown', () => { splashSkip = true; endSplash(); });
+  setTimeout(endSplash, SPLASH_MIN_MS); // reveals the loading bar if art is slow
+}
+
 // ---------- Actions → state transitions ----------
 
 function handleAction(a) {
-  if (!game) return;
+  if (!game || splashOpen) return; // nothing starts behind the opening
+  if (a.type === INTENT.PHASE) {
+    tryPhase();
+    return;
+  }
   switch (state.current) {
     case STATES.READY:
       if (a.type === INTENT.CONFIRM) state.go(STATES.PLAYING);
@@ -101,9 +166,13 @@ state.onChange((next, prev) => {
 
 function onGameOver(result) {
   const prevBest = storage.data.best;
-  const isNew = storage.recordRun(result.score, result);
-  lastResult = { ...result, isNew };
-  hud.gameOver(result, Math.max(prevBest, storage.data.best), isNew);
+  const prevCap = storage.data.career.phaseCapacity;
+  const rec = storage.recordRun(result.score, result); // once per run id
+  const cap = syncCapacity();
+  const unlocked = !rec.duplicate && cap > prevCap;
+  lastResult = { ...result, isNew: rec.isBest, duplicate: rec.duplicate, capacity: cap, unlocked };
+  hud.gameOver(result, Math.max(prevBest, storage.data.best), rec.isBest, { unlocked, capacity: cap, line: careerLine(cap) });
+  hud.setCareer(careerLine(cap));
   state.go(STATES.GAME_OVER);
 }
 
@@ -125,6 +194,8 @@ function render(alpha) {
     return;
   }
   game.render(renderer.ctx, state.is(STATES.PAUSED) ? 1 : alpha);
+  const ph = game.phase;
+  hud.setPhase(ph.charges, ph.capacity, ph.active, ph.active ? Math.max(0, ph.left) / PH.durationSec : 0, ph.relock > 0);
   const s = game.scoring;
   hud.update(performance.now(), state.is(STATES.READY) ? 0 : s.score, storage.data.best, s.combo, game.runTime, state.is(STATES.PLAYING));
   if (debug) debug.render(alpha);
@@ -240,6 +311,12 @@ async function boot() {
     game = createGame(assets);
     game.showHitboxes = !!debug && params.get('hitbox') === '1';
     game.hooks.over = onGameOver;
+    game.hooks.phase = (what) => {
+      if (what !== 'start') return;
+      const v = game.view;
+      hud.popup(0, v.x(game.player.lat, 0), v.Yp - v.H * 0.13, 'PHASE');
+    };
+    hud.setCareer(careerLine(syncCapacity()));
     game.hooks.nearMiss = (points, combo, lat) => {
       const v = game.view;
       const side = lat < game.player.lat ? -1 : 1;
@@ -250,8 +327,11 @@ async function boot() {
     game.attract(7);
     state.go(STATES.READY);
     hud.ready();
+    assetsReady = true;
+    endSplash();
   } catch (err) {
     const show = window.__LONGDRIVE_SHOW__;
+    if (splash) splash.remove(); // never hide an error behind the opening
     if (show) show('Could not load game art: ' + (err && err.message ? err.message : String(err)));
     else throw err;
   }

@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.2.2',
+  version: '0.2.3',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -84,6 +84,22 @@ export const CONFIG = Object.freeze({
     threatSec: 0.55,       // "close call" window before impact
     threatMinMetres: 6,
     closePassGap: 0.45,    // edge-to-edge metres that counts as a close pass
+  }),
+
+  // PHASE: a limited emergency ability — the car turns ghostly and passes
+  // through traffic for a short time.
+  phase: Object.freeze({
+    durationSec: 1.8,      // immunity window
+    maxGraceSec: 0.8,      // if it ends while inside a car, stay ghosted until clear (capped)
+    relockSec: 0.3,        // after it ends, ignore presses this long (no accidental chaining)
+    warnSec: 0.45,         // the car flickers in the last part so the end is never a surprise
+    maxCapacity: 3,        // hard cap, whatever the progression says
+    // Permanent progression by CAREER score (total of all runs).
+    unlocks: Object.freeze([
+      Object.freeze({ charges: 1, careerScore: 0 }),
+      Object.freeze({ charges: 2, careerScore: 10000 }),
+      Object.freeze({ charges: 3, careerScore: 30000 }),
+    ]),
   }),
 
   crash: Object.freeze({
