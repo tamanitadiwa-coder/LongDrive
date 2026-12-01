@@ -133,7 +133,7 @@ export function createHud(root, handlers) {
       padOn = on;
       root.classList.toggle('has-pad', on);
       show(el.pad, on);
-      el.hintText.textContent = on ? 'SWIPE OR USE THE D-PAD / STICK' : 'SWIPE LEFT OR RIGHT';
+      el.hintText.textContent = on ? 'SWIPE · D-PAD · STICK' : 'SWIPE LEFT OR RIGHT';
       if (isReady) el.cta.textContent = on ? 'Tap or press ✕' : 'Tap to start';
     },
 
@@ -153,9 +153,9 @@ export function createHud(root, handlers) {
       show(el.pause, state === 'playing');
       show(el.ghostWrap, state === 'playing');
       show(el.score, state !== 'boot');
-      if (state === 'ready' || state === 'playing') {
-        show(el.hint, true);
-      }
+      // The swipe hint belongs to the start screen; during a run the bottom
+      // corner is the Ghost button's, so the two never overlap.
+      show(el.hint, state === 'ready');
       if (state !== 'playing') hud.setCombo(0);
     },
 
@@ -171,7 +171,7 @@ export function createHud(root, handlers) {
         el.bestVal.textContent = fmt(best);
       }
       hud.setCombo(combo);
-      if (playing && runTime > 3.2) show(el.hint, false);
+
     },
 
     setCombo(combo) {

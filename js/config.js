@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.2.6',
+  version: '0.2.7',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)

@@ -140,6 +140,9 @@ function handleAction(a) {
       if (a.type === INTENT.PAUSE && game.mode === 'run') state.go(STATES.PAUSED);
       break;
     case STATES.PAUSED:
+      // A tap in the same instant as pausing (e.g. OPTIONS + a finger on the
+      // screen) must not resume straight away.
+      if (a.type === INTENT.CONFIRM && (a.source === 'tap' || a.source === 'click') && performance.now() - state.enteredAt < 300) break;
       if (a.type === INTENT.PAUSE || a.type === INTENT.CONFIRM) state.go(STATES.PLAYING);
       break;
     case STATES.GAME_OVER:

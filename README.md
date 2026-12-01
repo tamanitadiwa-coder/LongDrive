@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.1 in progress (v0.2.6): Phase 1 vehicles ✓, Phase 2 Ghost ✓, Phase 3 controller ✓.
+**Status:** Stage 2.1 (v0.2.7): vehicles ✓, Ghost ✓, controller ✓, integration QA ✓. Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
