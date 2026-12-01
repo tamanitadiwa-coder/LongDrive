@@ -49,7 +49,7 @@ export function createGame(assets) {
     seed: 1,
     showHitboxes: false,
     trafficEnabled: true, // debug/testing switch
-    hooks: { nearMiss: null, crash: null, over: null, ghost: null },
+    hooks: { nearMiss: null, crash: null, over: null, ghost: null, steer: null },
     result: null,
     // GHOST ability state (see CONFIG.ghost)
     ghost: {
@@ -437,6 +437,7 @@ export function createGame(assets) {
     g.playerCar = car;
   };
   g.player = player;
+  player.onSteer = (dir, moved) => { if (g.mode === 'run' && g.hooks.steer) g.hooks.steer(dir, moved); };
   g.P = P;
     }
   }

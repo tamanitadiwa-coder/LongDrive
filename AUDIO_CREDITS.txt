@@ -1,0 +1,113 @@
+LONGDRIVE — AUDIO CREDITS AND LICENCES
+======================================
+Last checked: 1 December 2026 (Stage 2.6, v0.5.0)
+
+All sound in LongDrive is listed here, with where it came from and the
+licence it is used under. Nothing in this list was made with AI audio
+generation. Sound effects are edits (trim, fade, level, mono, reverse, loop
+seam) of the source recordings named below, made by tools/build-sfx.py.
+
+
+1. SOUNDTRACK  (assets/music/)
+------------------------------------------------------------------------
+Owner: TAMANY.TECH (supplied by the project owner, Tadiwa / Jamal Tamani).
+Supplied as three iPhone screen recordings of a music app. The originals
+were only read; they were not renamed, moved or changed.
+The in-game copies are made by tools/prepare-music.py: trimmed to the
+song, short fade where the recording cut the song off, loudness-normalised
+to -16 LUFS (true peak about -1.2 dBTP or lower), AAC-LC 160 kbps .m4a.
+
+  Game file              Display name  Source recording (original filename)            Notes
+  long-drive.m4a  162 s  Long Drive    ScreenRecording_12-01-2026_21-16-42_1.mp4        1.5 s fade added at the end (recording cut the outro short)
+  ghost-mode.m4a  138 s  Ghost Mode    ScreenRecording_12-01-2026_21-05-25_1.mp4        the recording holds the song twice; the first play
+                                                                                         is cut off at 2:12, so the complete second play
+                                                                                         (2:12.3 → end, natural fade) is used
+  after-dark.m4a  186 s  After Dark    ScreenRecording_12-01-2026_20-50-30_1.mov        2.5 s fade added at the end (recording stopped at full level)
+
+The music app on screen showed "Created ... with v6-mini" for Ghost Mode.
+>> The owner should confirm that the service used to create these songs
+   allows commercial use in a released game (some music services only grant
+   that on a paid plan). This could not be checked from here.
+
+
+2. SOUND EFFECTS — CC0 1.0 (public domain dedication)
+------------------------------------------------------------------------
+Creator: Kenney (Kenney Vleugels), https://www.kenney.nl
+Licence: Creative Commons Zero, CC0 1.0 Universal
+         https://creativecommons.org/publicdomain/zero/1.0/
+         "free to use in personal, educational and commercial projects";
+         credit is appreciated but not required. Redistribution is allowed.
+Downloaded from these GitHub mirrors (each includes Kenney's licence file):
+  Interface Sounds 1.0  https://github.com/Calinou/kenney-interface-sounds          (kenney.nl/assets/interface-sounds)
+  UI Audio              https://github.com/Calinou/kenney-ui-audio                  (kenney.nl/assets/ui-audio)
+  Impact Sounds         https://github.com/Boyquotes/kenney-impact-sounds-for-godot  (kenney.nl/assets/impact-sounds)
+  Sci-Fi Sounds         https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot (kenney.nl/assets/sci-fi-sounds)
+
+  Game file(s)               Pack / original file(s)                          Used for
+  ui-nav1-3.mp3              UI Audio / rollover2, rollover3, rollover4.wav   menu navigation (controller highlight, sliders)
+  ui-select1-3.mp3           Interface / select_001, 002, 007.wav             menu selection
+  ui-back1-3.mp3             Interface / back_001, 002, 003.wav               back / done
+  ui-toggle1-2.mp3           Interface / toggle_001, 002.wav                  on/off switches
+  ui-open.mp3, ui-close.mp3  Interface / open_002, close_002.wav              opening settings / panels
+  ui-pause.mp3, ui-resume.mp3 Interface / close_003, open_003.wav             pause / resume
+  ui-start.mp3               Interface / confirmation_001.wav                 run start
+  ui-skip.mp3                UI Audio / switch7.wav                           next song
+  unlock.mp3                 Interface / maximize_005.wav                     new car unlocked
+  record.mp3                 Interface / confirmation_004.wav                 new best score
+  game-over.mp3              Interface / minimize_005.wav                     game over
+  near1-4.mp3                Sci-Fi / thruster_fire_000-003.ogg (0.6 s cut around the peak, faded in/out)   near-miss whoosh
+  pass1-3.mp3                Sci-Fi / thruster_fire_004, 001, 003.ogg (0.5 s cut, low-passed in game)      traffic passing
+  crash-body1-5.mp3          Impact / impact_punch_heavy_000-004.ogg          crash: body thump  } a crash plays one of each,
+  crash-metal1-5.mp3         Impact / impact_metal_heavy_000-004.ogg          crash: metal       } picked at random
+  crash-plate1-5.mp3         Impact / impact_plate_heavy_000-004.ogg          crash: panel       } (625 combinations)
+  crash-glass1-5.mp3         Impact / impact_glass_heavy_000-004.ogg          crash: glass       }
+  lane1-5.mp3                Impact / impact_soft_medium_000-004.ogg          lane change weight / road-edge bump
+  ghost-on1-3.mp3            Sci-Fi / force_field_000, 002, 004.ogg           Ghost activation (signature)
+  ghost-release.mp3          Sci-Fi / low_frequency_explosion_001.ogg         Ghost energy release (under activation)
+  ghost-loop.mp3             Sci-Fi / space_engine_low_001.ogg (3 s loop, own tail crossfaded into head)    Ghost active hum
+  ghost-off1-2.mp3           Sci-Fi / force_field_001, 003.ogg, reversed      Ghost ending
+  ghost-charge.mp3           Interface / maximize_004.wav                     +1 Ghost charge earned
+  ghost-full.mp3             Interface / confirmation_002.wav                 Ghost storage full
+  energy1-2.mp3              Interface / pluck_001, 002.wav                   Ghost energy segment filled
+
+
+3. PLACEHOLDERS STILL IN THE GAME (to be replaced)
+------------------------------------------------------------------------
+  engine-low.mp3, engine-high.mp3, wind.mp3, silence.mp3
+These were synthesised in an earlier stage (tools/gen-audio.py), before the
+"real recordings only" rule. No car-engine, wind, road or tyre recording
+with a verified commercial licence could be downloaded in this build
+environment (only GitHub is reachable from it). They stay only so the car is
+not silent, and will be swapped for real recordings — see section 4.
+(silence.mp3 is digital silence used to unlock audio on iOS; it is not a sound.)
+
+
+4. REAL RECORDINGS TO DOWNLOAD MANUALLY  (not downloaded, not in the game)
+------------------------------------------------------------------------
+These pages were found but could NOT be downloaded from this environment.
+Check the licence shown on each page yourself before use (Freesound shows
+it next to the download button). Prefer CC0; CC-BY is fine with a credit
+line added here; do NOT use anything marked "Noncommercial" (CC BY-NC).
+
+Engine (idle / revs / acceleration):
+  https://freesound.org/s/433584/      "Car Starting and Accelerating" — jackthemurray (start-up + revs)
+  https://freesound.org/people/TheLittleCrow/sounds/669622/   Mini Cooper S contact-mic engine, "Gunning it" (author says "Free to use")
+  https://freesound.org/people/Tomlija/sounds/106553/         Rover 216 GSi revving to 7000 rpm
+  https://freesound.org/people/el-bee/sounds/644881/          Volvo S60 start & idle (part of a ramp-test pack)
+  https://opengameart.org/content/racing-car-engine-sound-loops   engine loops, listed as CC0 (domasx2)
+Pass-bys / high-speed wind / road rush:
+  https://bigsoundbank.com/4-cars-passing-at-90-km-h-s3434.html   page states CC0 (public domain)
+  https://freesound.org/s/425868/      VW Golf passby fast — Soundholder
+  https://freesound.org/s/72830/       in-car highway driving (audible-edge / thaighaudio)
+  https://freesound.org/people/klankbeeld/sounds/382688/   wind around a car (klankbeeld asks for attribution)
+Tyres / skids:
+  https://freesound.org/s/71741/       tyre screech (thaighaudio)
+  https://freesound.org/people/audible-edge/sounds/76806/  handbrake skid (check licence: some of these are CC-BY)
+Large royalty-free collections (commercial use, no attribution, may not be
+re-shared as raw files — fine inside a game):
+  Sonniss #GameAudioGDC bundles: https://sonniss.com/gameaudiogdc  (licence: https://sonniss.com/gdc-bundle-license)
+  Mixkit car sounds: https://mixkit.co/free-sound-effects/car/    (Mixkit Sound Effects Free License — read before use)
+
+To swap one in: put the file in assets/audio, point the matching entry
+(engineLow / engineHigh / wind) in assets/audio/audio.json at it, add a
+line to this file, and bump the version.

@@ -1,28 +1,34 @@
-// LongDrive — sound (Stage 2.2).
+// LongDrive — sound (Stage 2.6: soundtrack + mixer).
 //
-// Web Audio, local files only (assets/audio, made by tools/gen-audio.py).
+// Web Audio. Effects come from assets/audio (built by tools/build-sfx.py from
+// CC0 recordings — see AUDIO_CREDITS.txt); the soundtrack streams from
+// assets/music through js/core/music.js.
 //
-// Signal path:
-//   one-shots ─┐
-//   engine ────┼─► sfx bus (SFX volume) ──┐
-//   ghost hum ─┘                          ├─► master (mute) ─► limiter ─► speakers
-//   music ─────────► music bus (MUSIC vol)┘
+// Signal path (each channel has its own player-adjustable volume):
 //
-// iPhone / Safari rules: audio may only start after the player touches the
-// screen or presses a key. The context is created early (silent) and is
-// resumed inside the first real gesture (touchend / click / key) — and again
-// after any interruption (phone call, app switch). Nothing plays before that.
+//   engine loops ─► engine filter ─► engine gain ─► ENGINE ─┐
+//   wind, passes, lane, bumps ───────────────────► ROAD ───┤
+//   near miss, crash, Ghost ─────────────────────► FX ─────┼─► pause ─┐
+//   menu & progression sounds ───────────────────► MENU ───────────────┼─► SFX on/off ─┐
+//   sound check ─────────────────────────────────────────────────────────┘             ├─► master (mute all) ─► limiter ─► speakers
+//   soundtrack (music.js: mood ► duck) ──────────► MUSIC (on/off) ─────────────────────┘
 //
-// Silent switch (Stage 2.3 fix): v0.3.0 declared an "ambient" audio session,
-// which tells iOS to silence the game whenever the ring/silent switch is on —
-// the most likely reason players heard nothing. LongDrive now declares a
-// "playback" session (iOS 17+), like a video app: it plays with the switch on
-// silent, at media volume. iOS 16 and older: a silent HTML audio loop started
-// inside the first tap does the same job.
+// The soundtrack is deliberately NOT under the pause node or tied to a run:
+// crashes, game over, restarts, menus, garage and settings only change how
+// loud it sits (its "mood"), never restart or stop it.
+//
+// iPhone / Safari: audio may only start after the player touches the screen
+// or presses a key. The context is created early (silent) and resumed inside
+// the first real gesture (touchend / click / key) — and again after any
+// interruption. LongDrive declares a "playback" audio session (iOS 17+), so it
+// plays with the ring/silent switch on; on older iOS a silent <audio> started
+// in the first tap does the same job.
 // Volumes live in their own storage key and never touch the save data.
 
+import { createMusic } from './music.js';
+
 const SETTINGS_KEY = 'longdrive.audio';
-const DEFAULTS = Object.freeze({ sfx: 0.8, music: 0.5, muted: false });
+const MUSIC_TRIM = 2.2; // music bus = slider^1.5 × this: at the default 30% the songs sit ~7 dB under the engine while driving (tests/test_soundtrack.py)
 
 // Per-sound limits keep repeated events from stacking into noise.
 //   max: voices of this sound at once · gap: minimum seconds between starts
@@ -30,31 +36,45 @@ const DEFAULTS = Object.freeze({ sfx: 0.8, music: 0.5, muted: false });
 const POLICY = {
   pass: { max: 2, gap: 0.11 },
   near: { max: 2, gap: 0.09, steal: true },
+  lane: { max: 2, gap: 0.06, steal: true },
   energy: { max: 1, gap: 0.08, steal: true },
-  crash: { max: 1, gap: 0.6 },
-  ghostOn: { max: 1, gap: 0.25 },
+  crashBody: { max: 1, gap: 0.6 }, crashMetal: { max: 1, gap: 0.6 }, crashPlate: { max: 1, gap: 0.6 }, crashGlass: { max: 1, gap: 0.6 },
+  ghostOn: { max: 1, gap: 0.25 }, ghostRelease: { max: 1, gap: 0.25 },
   ghostOff: { max: 1, gap: 0.25 },
-  ghostCharge: { max: 1, gap: 0.3, steal: true },
-  uiTap: { max: 2, gap: 0.05 },
+  ghostCharge: { max: 1, gap: 0.3, steal: true }, ghostFull: { max: 1, gap: 0.3, steal: true },
+  uiNav: { max: 2, gap: 0.04, steal: true },
+  uiSelect: { max: 2, gap: 0.05 }, uiBack: { max: 1, gap: 0.08 }, uiToggle: { max: 1, gap: 0.06 },
   uiStart: { max: 1, gap: 0.3 },
-  gameOver: { max: 1, gap: 1.0 },
+  gameOver: { max: 1, gap: 1.0 }, unlock: { max: 1, gap: 1.0 }, record: { max: 1, gap: 1.0 },
 };
-const GROUPS = { pass: ['pass1', 'pass2', 'pass3'], near: ['near1', 'near2'] };
+const CHANNELS = ['music', 'engine', 'road', 'fx', 'ui'];
 
-function readSettings() {
+export function readAudioSettings(mix) {
+  const d = { v: 2, ...mix, musicOn: true, sfxOn: true, muted: false };
   try {
     const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
-    if (!raw || typeof raw !== 'object') return { ...DEFAULTS };
-    const clamp = (v, d) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
-    return { sfx: clamp(raw.sfx, DEFAULTS.sfx), music: clamp(raw.music, DEFAULTS.music), muted: raw.muted === true };
+    if (!raw || typeof raw !== 'object') return d;
+    const clamp = (v, def) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v)) : def);
+    if (raw.v !== 2) {
+      // v1 (Stage 2.2–2.5: { sfx, music, muted }). The mix is new, so volumes
+      // start at the new defaults, but the player's on/off choices survive:
+      // music at 0 → music off, effects at 0 → effects off, mute stays.
+      return { ...d, musicOn: !(raw.music === 0), sfxOn: !(raw.sfx === 0), muted: raw.muted === true, migratedFrom: 1 };
+    }
+    const out = { ...d };
+    for (const c of CHANNELS) out[c] = clamp(raw[c], d[c]);
+    out.musicOn = raw.musicOn !== false;
+    out.sfxOn = raw.sfxOn !== false;
+    out.muted = raw.muted === true;
+    return out;
   } catch (_) {
-    return { ...DEFAULTS };
+    return d;
   }
 }
 
-export function createAudio({ version, base = 'assets/audio/' }) {
+export function createAudio({ version, base = 'assets/audio/', music: musicCfg, mix }) {
   const AC = window.AudioContext || window.webkitAudioContext;
-  const settings = readSettings();
+  const settings = readAudioSettings(mix);
   const stats = { played: {}, suppressed: {}, stolen: 0, unlocks: 0, decodeErrors: 0, gestures: 0, resumeFails: 0 };
   const a = {
     supported: !!AC,
@@ -65,7 +85,8 @@ export function createAudio({ version, base = 'assets/audio/' }) {
     stats,
     voices: [],        // live one-shots: { name, src, gain, t }
   };
-  if (!AC) return Object.assign(a, noopApi());
+  if (!AC) return Object.assign(a, noopApi(settings));
+  if (settings.migratedFrom) { delete settings.migratedFrom; saveSettings(); }
 
   const errors = [];
   const logError = (where, e) => {
@@ -84,7 +105,7 @@ export function createAudio({ version, base = 'assets/audio/' }) {
   try {
     ctx = new AC({ latencyHint: 'interactive' });
   } catch (_) {
-    return Object.assign(a, noopApi());
+    return Object.assign(a, noopApi(settings));
   }
   a.ctx = ctx;
   const now = () => ctx.currentTime;
@@ -100,15 +121,23 @@ export function createAudio({ version, base = 'assets/audio/' }) {
   limiter.connect(ctx.destination);
   const master = ctx.createGain();
   master.connect(limiter);
-  const sfxBus = ctx.createGain();
-  const musicBus = ctx.createGain();
-  sfxBus.connect(master);
+  const sfxGate = ctx.createGain();   // Sound effects ON/OFF
+  sfxGate.connect(master);
+  const musicBus = ctx.createGain();  // Music volume × ON/OFF
   musicBus.connect(master);
   const pauseGain = ctx.createGain(); // fades all game sound on pause
-  pauseGain.connect(sfxBus);
-  const oneShots = ctx.createGain();
-  oneShots.connect(pauseGain);
-  // engine: two layers + wind → engine filter → engine gain
+  pauseGain.connect(sfxGate);
+  const bus = {
+    engine: ctx.createGain(),
+    road: ctx.createGain(),
+    fx: ctx.createGain(),
+    ui: ctx.createGain(),
+  };
+  bus.engine.connect(pauseGain);
+  bus.road.connect(pauseGain);
+  bus.fx.connect(pauseGain);
+  bus.ui.connect(sfxGate);            // menus keep working while paused
+  // engine: two layers → engine filter → engine gain → ENGINE
   const engFilter = ctx.createBiquadFilter();
   engFilter.type = 'lowpass';
   engFilter.frequency.value = 1400;
@@ -116,31 +145,71 @@ export function createAudio({ version, base = 'assets/audio/' }) {
   const engGain = ctx.createGain();
   engGain.gain.value = 0;
   engFilter.connect(engGain);
-  engGain.connect(pauseGain);
-  const musicDuck = ctx.createGain();
-  musicDuck.connect(musicBus);
+  engGain.connect(bus.engine);
+  // traffic passing: a gentle low-pass so it reads as air, not a hiss
+  const passFilter = ctx.createBiquadFilter();
+  passFilter.type = 'lowpass';
+  passFilter.frequency.value = 2600;
+  passFilter.connect(bus.road);
 
-  function applyVolumes(ramp = 0.05) {
-    const t = now();
-    master.gain.setTargetAtTime(settings.muted ? 0 : 1, t, ramp);
-    sfxBus.gain.setTargetAtTime(settings.sfx * settings.sfx, t, ramp); // perceptual curve
-    musicBus.gain.setTargetAtTime(settings.music * settings.music * 0.55, t, ramp);
+  const curve = (v) => v * v; // perceptual: half the slider ≈ a quarter of the power
+  function targets() {
+    return {
+      master: settings.muted ? 0 : 1,
+      sfx: settings.sfxOn ? 1 : 0,
+      music: settings.musicOn ? Math.pow(settings.music, 1.5) * MUSIC_TRIM : 0,
+      engine: curve(settings.engine) * 1.5,
+      road: curve(settings.road) * 1.6,
+      fx: curve(settings.fx) * 1.4,
+      ui: curve(settings.ui) * 1.8,
+    };
   }
-  master.gain.value = settings.muted ? 0 : 1;
-  sfxBus.gain.value = settings.sfx * settings.sfx;
-  musicBus.gain.value = settings.music * settings.music * 0.55;
+  function applyVolumes(ramp = 0.05) {
+    const v = targets();
+    const t = now();
+    // cancel + anchor first, so a new value always wins over older ramps
+    const set = (param, val) => {
+      param.cancelScheduledValues(t);
+      param.setValueAtTime(param.value, t);
+      param.setTargetAtTime(val, t, ramp);
+    };
+    set(master.gain, v.master);
+    set(sfxGate.gain, v.sfx);
+    set(musicBus.gain, v.music);
+    for (const k of Object.keys(bus)) set(bus[k].gain, v[k]);
+  }
+  {
+    const v = targets();
+    master.gain.value = v.master;
+    sfxGate.gain.value = v.sfx;
+    musicBus.gain.value = v.music;
+    for (const k of Object.keys(bus)) bus[k].gain.value = v[k];
+  }
 
   function saveSettings() {
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (_) {}
+    try {
+      const { v, music, engine, road, fx, ui, musicOn, sfxOn, muted } = settings;
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ v, music, engine, road, fx, ui, musicOn, sfxOn, muted }));
+    } catch (_) {}
   }
+
+  // ---- soundtrack (independent of the game: see music.js)
+  const music = createMusic({ ctx, dest: musicBus, cfg: musicCfg, version, logError });
+  music.state.on = settings.musicOn;
+  a.musicPlayer = music;
 
   // ---- loading (in the background; the game never waits for sound)
   const buffers = {};
   let meta = {};
+  const GROUPS = {};
   a.loaded = (async () => {
     const q = `?v=${version}`;
     const res = await fetch(`${base}audio.json${q}`);
     meta = (await res.json()).sounds;
+    for (const [name, m] of Object.entries(meta)) {
+      const g = m.group || name;
+      if (g !== name) (GROUPS[g] = GROUPS[g] || []).push(name);
+    }
     await Promise.all(Object.entries(meta).map(async ([name, m]) => {
       try {
         const data = await (await fetch(base + m.file + q)).arrayBuffer();
@@ -155,7 +224,6 @@ export function createAudio({ version, base = 'assets/audio/' }) {
     }));
     a.ready = true;
     a.filesTotal = Object.keys(meta).length;
-    if (a.unlocked) onReady();
   })().catch((e) => { stats.decodeErrors++; logError('audio.json', e); });
 
   // ---- unlocking on the first gesture (and after interruptions)
@@ -168,7 +236,6 @@ export function createAudio({ version, base = 'assets/audio/' }) {
     if (ctx.state === 'running' && !a.unlocked) {
       a.unlocked = true;
       stats.unlocks++;
-      if (a.ready) onReady();
     }
   }
   ctx.addEventListener ? ctx.addEventListener('statechange', markRunning) : (ctx.onstatechange = markRunning);
@@ -204,12 +271,16 @@ export function createAudio({ version, base = 'assets/audio/' }) {
       } catch (_) {}
     }
     markRunning();
+    // The soundtrack starts on the first permitted interaction (and any song
+    // the browser refused, e.g. after returning from the background, retries).
+    if (!hiddenSuspended) music.kick();
   }
   for (const ev of ['touchend', 'click', 'keydown', 'pointerup', 'mouseup']) {
     window.addEventListener(ev, unlock, { capture: true, passive: true });
   }
   // Leaving the app: suspend everything (saves battery, nothing plays in the
-  // background). Coming back resumes; iOS may wait for the next touch.
+  // background; the song pauses in place). Coming back resumes — iOS may
+  // wait for the next touch.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       hiddenSuspended = true;
@@ -221,21 +292,19 @@ export function createAudio({ version, base = 'assets/audio/' }) {
   });
   window.addEventListener('pagehide', () => { ctx.suspend().catch(() => {}); });
 
-  function onReady() {
-    if (wantMusic) startMusic();
-  }
   function playingNow() {
     const out = a.voices.filter((v) => !v.stopping).map((v) => v.name);
     if (eng.on) out.push('engine');
     if (ghostHum) out.push('ghost hum');
-    if (music) out.push('music');
+    const m = music.now();
+    if (m.playing) out.push(`music: ${m.title}`);
     if (testLoops.length) out.push('test engine');
     return out;
   }
 
   // ---- sound check (diagnostics panel): plays even while the game is paused
   const testBus = ctx.createGain();
-  testBus.connect(sfxBus);
+  testBus.connect(sfxGate);
   const testLoops = [];
   let lastTest = '';
   /** Called from a button tap (a real gesture), so it can unlock audio itself. */
@@ -282,7 +351,8 @@ export function createAudio({ version, base = 'assets/audio/' }) {
     }
     if (kind === 'near') return play('near', { bus: 'test', vary: 0, gain: 0.9 }) || playDirect('near1');
     if (kind === 'ghost') {
-      const ok = play('ghostOn', { bus: 'test', vary: 0 }) || playDirect('ghostOn');
+      const ok = play('ghostOn', { bus: 'test', vary: 0 }) || playDirect('ghostOn1');
+      play('ghostRelease', { bus: 'test', vary: 0, gain: 0.7 });
       const hum = loopSource('ghostLoop', testBus, 0);
       if (hum) {
         hum.g.gain.setTargetAtTime(0.42, t + 0.1, 0.08);
@@ -293,6 +363,7 @@ export function createAudio({ version, base = 'assets/audio/' }) {
       }
       return ok;
     }
+    if (kind === 'crash') { crashLayers('test'); return true; }
     return false;
   }
   function playDirect(name) {
@@ -306,6 +377,7 @@ export function createAudio({ version, base = 'assets/audio/' }) {
     return true;
   }
   function diagnostics() {
+    const m = music.now();
     return {
       files: Object.keys(buffers).length,
       filesTotal: a.filesTotal || Object.keys(meta).length || 0,
@@ -313,8 +385,10 @@ export function createAudio({ version, base = 'assets/audio/' }) {
       unlocked: a.unlocked,
       session: sessionType,
       muted: settings.muted,
-      sfx: settings.sfx,
-      music: settings.music,
+      sfxOn: settings.sfxOn,
+      musicOn: settings.musicOn,
+      mix: Object.fromEntries(CHANNELS.map((c) => [c, settings[c]])),
+      music: m,
       playing: playingNow(),
       lastTest,
       errors: errors.slice(),
@@ -324,10 +398,21 @@ export function createAudio({ version, base = 'assets/audio/' }) {
 
   // ---- one-shots
   const lastStart = {};
+  // Variations: pick at random, but never the same file twice in a row.
+  const lastPick = {};
   function pick(name) {
     const g = GROUPS[name];
     if (!g) return name;
-    return g[(Math.random() * g.length) | 0];
+    let n = g[(Math.random() * g.length) | 0];
+    if (g.length > 1 && n === lastPick[name]) n = g[(g.indexOf(n) + 1 + ((Math.random() * (g.length - 1)) | 0)) % g.length];
+    lastPick[name] = n;
+    return n;
+  }
+  function destFor(opts, name) {
+    if (opts.bus === 'test') return testBus;
+    if (opts.dest) return opts.dest;
+    const m = meta[(GROUPS[name] || [name])[0]];
+    return bus[(m && m.channel) || 'fx'] || bus.fx;
   }
   /**
    * play('near', { gain, rate, pan }) → true if it actually started.
@@ -341,7 +426,7 @@ export function createAudio({ version, base = 'assets/audio/' }) {
     const resuming = ctx.state !== 'running' && performance.now() - lastResume < 600;
     if (!(a.unlocked && ctx.state === 'running') && !resuming) return false;
     const pol = POLICY[name] || { max: 2, gap: 0.05 };
-    const t = now();
+    const t = now() + (opts.delay || 0);
     const live = a.voices.filter((v) => v.name === name && !v.stopping);
     if (lastStart[name] !== undefined && t - lastStart[name] < pol.gap) return suppress(name);
     if (live.length >= pol.max) {
@@ -365,7 +450,7 @@ export function createAudio({ version, base = 'assets/audio/' }) {
       node = p;
     }
     node.connect(g);
-    g.connect(opts.bus === 'ui' ? sfxBus : opts.bus === 'test' ? testBus : oneShots);
+    g.connect(destFor(opts, name));
     const v = { name, src, gain: g, t };
     a.voices.push(v);
     src.onended = () => {
@@ -373,7 +458,7 @@ export function createAudio({ version, base = 'assets/audio/' }) {
       if (i >= 0) a.voices.splice(i, 1);
       try { g.disconnect(); } catch (_) {}
     };
-    src.start();
+    src.start(t);
     lastStart[name] = t;
     stats.played[name]++;
     return true;
@@ -395,12 +480,20 @@ export function createAudio({ version, base = 'assets/audio/' }) {
   }
   function stopOneShots(fade = 0.05, keepUi = true) {
     for (const v of a.voices.slice()) {
-      if (keepUi && (v.name === 'uiTap' || v.name === 'uiStart')) continue;
+      if (keepUi && (v.name.startsWith('ui') || v.name === 'gameOver' || v.name === 'unlock' || v.name === 'record')) continue;
       stopVoice(v, fade);
     }
   }
+  /** A crash is several real impacts at once, each picked from its own set. */
+  function crashLayers(busName) {
+    const o = busName === 'test' ? { bus: 'test' } : {};
+    play('crashBody', { ...o, vary: 0.04, gain: 0.95 });
+    play('crashMetal', { ...o, vary: 0.05, gain: 0.85, pan: (Math.random() - 0.5) * 0.3 });
+    play('crashPlate', { ...o, vary: 0.05, gain: 0.6, delay: 0.035 });
+    play('crashGlass', { ...o, vary: 0.04, gain: 0.5, delay: 0.06, pan: (Math.random() - 0.5) * 0.5 });
+  }
 
-  // ---- loops (engine, wind, ghost hum, music)
+  // ---- loops (engine, wind, ghost hum)
   function loopSource(name, dest, gainValue = 1) {
     const buf = buffers[name];
     if (!buf) return null;
@@ -433,6 +526,7 @@ export function createAudio({ version, base = 'assets/audio/' }) {
   // Engine: two firing layers crossfade with speed; pitch follows speed;
   // a "load" term (how fast speed is rising or falling) opens the filter
   // and lifts the level under acceleration and closes it when slowing.
+  // Wind (ROAD channel) rises with speed² so it takes over at the top end.
   const eng = { on: false, low: null, high: null, wind: null, rate: 0, load: 0, smooth: 0, lastT: 0, winding: false };
   const SPEED_LO = 20, SPEED_HI = 58;
   function engineStart() {
@@ -440,7 +534,7 @@ export function createAudio({ version, base = 'assets/audio/' }) {
     if (eng.on) engineStop(0.02);
     eng.low = loopSource('engineLow', engFilter, 0);
     eng.high = loopSource('engineHigh', engFilter, 0);
-    eng.wind = loopSource('wind', pauseGain, 0);
+    eng.wind = loopSource('wind', bus.road, 0);
     eng.on = !!eng.low;
     eng.winding = false;
     eng.smooth = 0;
@@ -473,13 +567,16 @@ export function createAudio({ version, base = 'assets/audio/' }) {
     const u = Math.max(0, Math.min(1, (speed - SPEED_LO) / (SPEED_HI - SPEED_LO)));
     const rate = 0.68 + 0.92 * u + 0.06 * Math.max(0, load);
     eng.rate = rate;
+    eng.u = u;
     const tc = 0.12;
     eng.low.src.playbackRate.setTargetAtTime(rate, t, tc);
     eng.high.src.playbackRate.setTargetAtTime(rate, t, tc);
     eng.low.g.gain.setTargetAtTime(0.62 * (1 - 0.45 * u) * (1 + 0.25 * Math.max(0, load)), t, tc);
     eng.high.g.gain.setTargetAtTime((0.10 + 0.34 * u) * (1 + 0.5 * Math.max(0, load)) * (1 + 0.3 * Math.min(0, load)), t, tc);
-    eng.wind.g.gain.setTargetAtTime(0.04 + 0.26 * u * u, t, 0.2);
-    eng.wind.src.playbackRate.setTargetAtTime(0.85 + 0.35 * u, t, 0.2);
+    if (eng.wind) {
+      eng.wind.g.gain.setTargetAtTime(0.06 + 0.4 * u * u, t, 0.2);
+      eng.wind.src.playbackRate.setTargetAtTime(0.85 + 0.35 * u, t, 0.2);
+    }
     const cutoff = (ghostActive ? 650 : 1100 + 2600 * u) * (1 + 0.45 * load);
     engFilter.frequency.setTargetAtTime(Math.max(300, cutoff), t, 0.08);
   }
@@ -501,83 +598,81 @@ export function createAudio({ version, base = 'assets/audio/' }) {
   function ghostStart() {
     if (!a.ready || !a.unlocked) return;
     if (ghostHum) stopLoop(ghostHum, 0.05);
-    ghostHum = loopSource('ghostLoop', pauseGain, 0);
-    if (ghostHum) ghostHum.g.gain.setTargetAtTime(0.42, now(), 0.08);
+    ghostHum = loopSource('ghostLoop', bus.fx, 0);
+    if (ghostHum) ghostHum.g.gain.setTargetAtTime(0.42, now() + 0.15, 0.12);
   }
   function ghostStop(fade = 0.25) {
     stopLoop(ghostHum, fade);
     ghostHum = null;
   }
 
-  // Music: optional, original, loops for the whole session (menu and runs).
-  let music = null;
-  let wantMusic = false;
-  function startMusic() {
-    wantMusic = true;
-    if (music || !a.ready || !a.unlocked || settings.music <= 0) return;
-    music = loopSource('music', musicDuck, 0);
-    if (music) music.g.gain.setTargetAtTime(1, now(), 0.8);
-  }
-  function stopMusic(fade = 0.5) {
-    stopLoop(music, fade);
-    music = null;
-  }
-  function duckMusic(level, sec) {
-    const t = now();
-    musicDuck.gain.cancelScheduledValues(t);
-    musicDuck.gain.setTargetAtTime(level, t, 0.15);
-    if (sec) musicDuck.gain.setTargetAtTime(1, t + sec, 0.6);
-  }
-
   // ---- game-facing API
+  const setVol = (ch) => (v) => { settings[ch] = Math.min(1, Math.max(0, +v || 0)); applyVolumes(); saveSettings(); };
   Object.assign(a, {
     unlock,
     play,
     test,
     diagnostics,
-    setSfx(v) { settings.sfx = Math.min(1, Math.max(0, +v || 0)); applyVolumes(); saveSettings(); },
-    setMusic(v) {
-      settings.music = Math.min(1, Math.max(0, +v || 0));
-      applyVolumes();
-      saveSettings();
-      if (settings.music <= 0) stopMusic(0.3);
-      else if (wantMusic) startMusic();
+    channels: CHANNELS,
+    setVolume(ch, v) { if (CHANNELS.includes(ch)) setVol(ch)(v); },
+    setMusicOn(on) { settings.musicOn = !!on; applyVolumes(0.08); saveSettings(); music.setOn(settings.musicOn); },
+    setSfxOn(on) {
+      settings.sfxOn = !!on; applyVolumes(0.05); saveSettings();
+      if (!settings.sfxOn) { stopOneShots(0.05, false); }
     },
     setMuted(m) { settings.muted = !!m; applyVolumes(0.03); saveSettings(); },
     toggleMute() { a.setMuted(!settings.muted); return settings.muted; },
-    music: { start: startMusic, stop: stopMusic, duck: duckMusic },
+    // Back-compat for older callers/tests.
+    setSfx(v) { for (const c of ['engine', 'road', 'fx', 'ui']) settings[c] = Math.min(1, Math.max(0, +v || 0)); applyVolumes(); saveSettings(); },
+    setMusic(v) { setVol('music')(v); },
+    music: {
+      start: () => music.kick(),
+      skip: () => { const ok = music.skip(); if (ok) play('uiSkip', { vary: 0 }); return ok; },
+      now: () => music.now(),
+      mood: (m) => music.setMood(m),
+      duck: (l, s) => music.duck(l, s),
+      debug: () => music.debug(),
+      tracks: music.tracks,
+    },
 
-    /** A run begins (also used after restart). */
+    /** A run begins (also used after restart). The song carries on. */
     runStart() {
       runActive = true;
       stopOneShots(0.03);
       ghostStop(0.03);
       setPause(false, 0.05);
       engineStart();
-      duckMusic(1);
+      music.setMood('drive');
     },
     engine: engineUpdate,
     crash() {
       runActive = false;
       ghostStop(0.1);
       engineWindDown();
-      play('crash', { vary: 0.02 });
-      duckMusic(0.35, 2.6);
+      crashLayers();
+      music.duck(0.55, 1.6); // the crash cuts through, then the song comes back
     },
-    gameOver() { play('gameOver', { vary: 0 }); },
-    pause() { setPause(true); duckMusic(0.4); },
-    resume() { setPause(false); duckMusic(1); },
+    gameOver(extra = {}) {
+      music.setMood('menu');
+      play('gameOver', { vary: 0 });
+      if (extra.newCar) play('unlock', { vary: 0, delay: 0.7 });
+      else if (extra.newBest) play('record', { vary: 0, delay: 0.55 });
+    },
+    pause() { setPause(true); music.setMood('pause'); play('uiPause', { vary: 0 }); },
+    resume() { setPause(false); music.setMood('drive'); play('uiResume', { vary: 0 }); },
     /** Leaving a run without a crash (restart from pause, back to menu). */
-    stopRun() { runActive = false; stopOneShots(0.05); ghostStop(0.05); engineStop(0.15); setPause(false, 0.05); },
+    stopRun() { runActive = false; stopOneShots(0.05); ghostStop(0.05); engineStop(0.15); setPause(false, 0.05); music.setMood('menu'); },
+    /** Menus / garage / settings: the song sits forward. */
+    menuMood() { music.setMood('menu'); },
     ghost(evt, energy) {
-      if (evt === 'start') { play('ghostOn', { vary: 0.01 }); ghostStart(); }
+      if (evt === 'start') { play('ghostOn', { vary: 0.01 }); play('ghostRelease', { vary: 0.02, gain: 0.75, delay: 0.04 }); ghostStart(); }
       else if (evt === 'end') { ghostStop(0.3); play('ghostOff', { vary: 0.01 }); }
       else if (evt === 'charge') play('ghostCharge', { vary: 0 });
-      else if (evt === 'full') play('ghostCharge', { rate: 0.75, gain: 0.45, vary: 0 });
-      else if (evt === 'energy') play('energy', { vary: 0, gain: 0.55, rate: 1 + 0.12 * Math.max(0, (energy || 1) - 1) });
+      else if (evt === 'full') play('ghostFull', { gain: 0.7, vary: 0 });
+      else if (evt === 'energy') play('energy', { vary: 0, gain: 0.6, rate: 1 + 0.12 * Math.max(0, (energy || 1) - 1) });
     },
     nearMiss(combo, side) {
-      play('near', { gain: 0.85, pan: side * 0.55, rate: 1 + Math.min(combo, 8) * 0.012 });
+      play('near', { gain: 0.9, pan: side * 0.55, rate: 1.05 + Math.min(combo, 8) * 0.015 });
     },
     /** A car passes the player. dLat: metres sideways (+ = right), rel: closing speed m/s. */
     pass(dLat, rel) {
@@ -585,15 +680,26 @@ export function createAudio({ version, base = 'assets/audio/' }) {
       if (ad > 6.5) return;
       const k = Math.max(0, 1 - ad / 7.5);
       const loud = Math.min(1, Math.max(0.25, rel / 30));
-      play('pass', { gain: 0.5 * k * k * loud, pan: Math.sign(dLat) * Math.min(0.8, ad / 6), rate: 0.9 + 0.2 * loud });
+      play('pass', { gain: 0.55 * k * k * loud, pan: Math.sign(dLat) * Math.min(0.8, ad / 6), rate: 0.8 + 0.2 * loud, dest: passFilter });
     },
-    ui(kind = 'tap') { play(kind === 'start' ? 'uiStart' : 'uiTap', { bus: 'ui', gain: kind === 'start' ? 0.7 : 0.5 }); },
+    /** Lane change (moved) or a nudge against the road edge (not moved). */
+    steer(dir, moved) {
+      const fast = eng.u || 0;
+      if (moved) play('lane', { gain: 0.35 + 0.25 * fast, pan: dir * 0.35, rate: 1.05 + 0.15 * fast });
+      else play('lane', { gain: 0.8, pan: dir * 0.7, rate: 0.75, vary: 0.02 });
+    },
+    /** Menu sounds: nav | select | back | toggle | open | close | start | skip | unlock | record. */
+    ui(kind = 'select') {
+      const map = { tap: 'uiSelect', select: 'uiSelect', nav: 'uiNav', back: 'uiBack', toggle: 'uiToggle', open: 'uiOpen', close: 'uiClose', start: 'uiStart', skip: 'uiSkip', unlock: 'unlock', record: 'record' };
+      play(map[kind] || 'uiSelect', { vary: kind === 'nav' ? 0.03 : 0.01 });
+    },
 
     /** Test/diagnostic meter on the final output (peak + RMS every 40 ms). */
-    meter() {
+    meter(node) {
       const an = ctx.createAnalyser();
       an.fftSize = 2048;
-      limiter.connect(an);
+      const from = node === 'music' ? musicBus : node === 'sfx' ? sfxGate : limiter;
+      from.connect(an);
       const buf = new Float32Array(an.fftSize);
       const m = { peak: 0, rms: [] };
       const id = setInterval(() => {
@@ -603,18 +709,24 @@ export function createAudio({ version, base = 'assets/audio/' }) {
         if (pk > m.peak) m.peak = pk;
         m.rms.push(Math.sqrt(sum / buf.length));
       }, 40);
-      m.stop = () => { clearInterval(id); try { limiter.disconnect(an); } catch (_) {} return { peak: m.peak, rms: m.rms }; };
+      m.stop = () => { clearInterval(id); try { from.disconnect(an); } catch (_) {} return { peak: m.peak, rms: m.rms }; };
       return m;
     },
 
     debugState() {
+      const md = music.debug();
       return {
         ctx: ctx.state, unlocked: a.unlocked, ready: a.ready, buffers: Object.keys(buffers).length,
         voices: a.voices.filter((v) => !v.stopping).length, voiceNames: a.voices.filter((v) => !v.stopping).map((v) => v.name),
         engineOn: eng.on, engineRate: +eng.rate.toFixed(3), engineLoad: +eng.load.toFixed(3),
         engineGain: +engGain.gain.value.toFixed(3), pauseGain: +pauseGain.gain.value.toFixed(3),
-        ghostHum: !!ghostHum, music: !!music, session: sessionType, errors: errors.slice(), musicDuck: +musicDuck.gain.value.toFixed(3),
-        master: +master.gain.value.toFixed(3), sfxBus: +sfxBus.gain.value.toFixed(3), musicBus: +musicBus.gain.value.toFixed(3),
+        ghostHum: !!ghostHum, music: md.playing, musicTrack: md.id, session: sessionType, errors: errors.slice(),
+        musicMood: md.mood, musicDuck: md.duck,
+        master: +master.gain.value.toFixed(3), sfxGate: +sfxGate.gain.value.toFixed(3), musicBus: +musicBus.gain.value.toFixed(3),
+        bus: Object.fromEntries(Object.entries(bus).map(([k, n]) => [k, +n.gain.value.toFixed(3)])),
+        // what each channel is set to (a node with nothing playing through it
+        // may not report its new value until sound flows again)
+        busTarget: Object.fromEntries(Object.entries(targets()).map(([k, v]) => [k, +v.toFixed(3)])),
         settings: { ...settings }, stats: JSON.parse(JSON.stringify(stats)),
       };
     },
@@ -631,14 +743,16 @@ export function createAudio({ version, base = 'assets/audio/' }) {
   return a;
 }
 
-function noopApi() {
+function noopApi(settings) {
   const f = () => {};
   return {
     unlock: f, play: () => false, setSfx: f, setMusic: f, setMuted: f, toggleMute: () => false,
-    music: { start: f, stop: f, duck: f }, runStart: f, engine: f, crash: f, gameOver: f, pause: f, resume: f,
+    setVolume: f, setMusicOn: f, setSfxOn: f, channels: CHANNELS, menuMood: f, steer: f,
+    music: { start: f, skip: () => false, now: () => ({ on: false, title: '', next: '', pos: 0, dur: 0, playing: false, blocked: 'no Web Audio' }), mood: f, duck: f, debug: () => ({}), tracks: [] },
+    runStart: f, engine: f, crash: f, gameOver: f, pause: f, resume: f,
     stopRun: f, ghost: f, nearMiss: f, pass: f, ui: f, debugState: () => ({ ctx: 'unsupported' }),
     test: async () => false,
-    diagnostics: () => ({ files: 0, filesTotal: 0, context: 'unsupported (no Web Audio)', unlocked: false, session: 'unsupported', muted: false, sfx: 0, music: 0, playing: [], lastTest: '', errors: ['This browser has no Web Audio support'] }),
-    loaded: Promise.resolve(), settings: { ...DEFAULTS },
+    diagnostics: () => ({ files: 0, filesTotal: 0, context: 'unsupported (no Web Audio)', unlocked: false, session: 'unsupported', muted: false, sfxOn: false, musicOn: false, mix: {}, music: { title: '' }, playing: [], lastTest: '', errors: ['This browser has no Web Audio support'] }),
+    loaded: Promise.resolve(), settings,
   };
 }

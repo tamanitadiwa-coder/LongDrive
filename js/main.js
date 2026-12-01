@@ -27,7 +27,7 @@ const state = createStateMachine(STATES.BOOT);
 const input = createInput(stage, CONFIG.input);
 const storage = createStorage({ ...CONFIG.storage, maxGhostCapacity: CONFIG.ghost.maxCapacity, garage: GARAGE });
 const params = new URLSearchParams(location.search);
-const audio = createAudio({ version: CONFIG.version });
+const audio = createAudio({ version: CONFIG.version, music: CONFIG.music, mix: CONFIG.mix });
 
 let game = null; // created once the art is ready
 let swStatus = 'pending';
@@ -41,10 +41,12 @@ const hud = createHud(document.getElementById('ui'), {
   onResume: () => { if (state.is(STATES.PAUSED)) state.go(STATES.PLAYING); },
   onRestart: () => restart(),
   onGhost: () => tryGhost(),
-  onSfx: (v) => { audio.setSfx(v); hud.setSound(audio.settings); },
-  onMusic: (v) => { audio.setMusic(v); hud.setSound(audio.settings); },
+  onVolume: (ch, v) => { audio.setVolume(ch, v); hud.setSound(audio.settings); },
+  onMusicOn: () => { audio.setMusicOn(!audio.settings.musicOn); hud.setSound(audio.settings); refreshNowPlaying(); },
+  onSfxOn: () => { audio.setSfxOn(!audio.settings.sfxOn); hud.setSound(audio.settings); },
+  onSkip: () => { audio.music.skip(); refreshNowPlaying(); },
   onMute: () => { audio.toggleMute(); hud.setSound(audio.settings); },
-  onUi: () => audio.ui('tap'),
+  onUi: (kind) => audio.ui(kind || 'select'),
   onSoundPanel: (open) => {
     input.lanes.clear();
     clearInterval(diagTimer);
@@ -60,7 +62,19 @@ const hud = createHud(document.getElementById('ui'), {
 });
 let diagTimer = 0;
 hud.setSound(audio.settings);
-audio.music.start(); // optional music: begins after the first tap, if its volume is above 0
+// Soundtrack: one player for the whole session (js/core/music.js). It starts on
+// the first permitted tap and is never restarted by screens, runs or crashes.
+let shownSong = null;
+function refreshNowPlaying() {
+  const np = audio.music.now();
+  hud.setNowPlaying(np);
+  // a new song during a run: a brief, quiet title card (nothing else on the driving screen)
+  if (np.on && np.id && np.playing && np.id !== shownSong) {
+    if (shownSong !== null && state.is(STATES.PLAYING)) hud.toast('♪  ' + np.title);
+    shownSong = np.id;
+  }
+}
+setInterval(refreshNowPlaying, 500);
 
 // ---------- Garage (Stage 2.5) ----------
 
@@ -274,7 +288,8 @@ state.onChange((next, prev) => {
   else if (next === STATES.PLAYING) { audio.ui('start'); audio.runStart(); }
   if (next === STATES.PAUSED) audio.pause();
   if (next === STATES.READY && prev === STATES.PAUSED) audio.stopRun();
-  if (next === STATES.GAME_OVER) audio.gameOver();
+  if (next === STATES.GAME_OVER) audio.gameOver({ newBest: !!(lastResult && lastResult.isNew && !lastResult.duplicate), newCar: !!(lastResult && lastResult.newCars && lastResult.newCars.length) });
+  if (next === STATES.READY && prev === STATES.GAME_OVER) audio.menuMood();
   if (next === STATES.READY && game) game.attract(7);
   if (next === STATES.PLAYING && prev !== STATES.PAUSED) {
     input.lanes.clear();
@@ -448,6 +463,7 @@ async function boot() {
     };
     game.hooks.crash = () => audio.crash();
     game.hooks.pass = (dLat, rel) => audio.pass(dLat, rel);
+    game.hooks.steer = (dir, moved) => audio.steer(dir, moved);
 
     hud.setCareer(careerLine(syncCapacity()));
     game.hooks.nearMiss = (points, combo, lat) => {

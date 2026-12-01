@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.4.0',
+  version: '0.5.0',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -37,6 +37,26 @@ export const CONFIG = Object.freeze({
     cooldownMs: 140,     // minimum time between controller lane changes
     restartGuardMs: 600, // ✕ can't restart until this long after a crash
   }),
+
+  // Soundtrack (assets/music, prepared by tools/prepare-music.py from the
+  // owner's recordings). Display names live HERE and only here.
+  music: Object.freeze({
+    base: 'assets/music/',
+    rev: 'm1',             // bump when a song file changes (its own cache, not re-downloaded on every release)
+    silence: 'assets/audio/silence.mp3',
+    crossfadeSec: 2.5,     // overlap between one song and the next
+    skipFadeSec: 0.8,      // a manual skip is quicker
+    // how loud the song sits on each screen (never restarts it)
+    moods: Object.freeze({ menu: 1, drive: 0.78, pause: 0.55 }),
+    tracks: Object.freeze([
+      Object.freeze({ id: 'long-drive', title: 'Long Drive', file: 'long-drive.m4a', sec: 162.4, role: 'main anthem' }),
+      Object.freeze({ id: 'ghost-mode', title: 'Ghost Mode', file: 'ghost-mode.m4a', sec: 137.9, role: 'intense, futuristic' }),
+      Object.freeze({ id: 'after-dark', title: 'After Dark', file: 'after-dark.m4a', sec: 185.7, role: 'atmospheric night driving' }),
+    ]),
+  }),
+
+  // Default mix (0–1, player-adjustable in Settings → Sound).
+  mix: Object.freeze({ music: 0.30, engine: 0.75, road: 0.55, fx: 0.75, ui: 0.50 }),
 
   storage: Object.freeze({
     key: 'longdrive.save',

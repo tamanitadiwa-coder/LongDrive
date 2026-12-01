@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""LongDrive — sound generator (Stage 2.2).
+"""RETIRED for effects in Stage 2.6: LongDrive now uses real CC0 recordings (tools/build-sfx.py).
+Only engine-low.mp3, engine-high.mp3 and wind.mp3 from this script remain, as placeholders
+until real recordings replace them (see AUDIO_CREDITS.txt). Do not re-run it over assets/audio.
+
+LongDrive — sound generator (Stage 2.2).
 
 Every sound in the game is synthesised here from scratch (numpy/scipy),
 so there are no third-party samples and no licensing questions. Output is

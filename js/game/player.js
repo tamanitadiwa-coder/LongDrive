@@ -16,6 +16,7 @@ export function createPlayer(pcfg, laneWidth) {
     bump: 0, bumpDir: 0,
     lastLatency: 0,
     laneChangeSec: pcfg.laneChangeSec, // per car (garage); the default is the coupe's
+    onSteer: null,     // (dir, moved) → sound feedback; set by the game
 
     reset() {
       p.lane = 1;
@@ -37,6 +38,7 @@ export function createPlayer(pcfg, laneWidth) {
         p.toLat = (next - 1) * laneWidth;
         p.t = 0;
       }
+      if (p.onSteer) p.onSteer(dir, next >= 0 && next <= 2);
     },
 
     /** @param lanes input lane buffer ({ take() }) or null to ignore input */

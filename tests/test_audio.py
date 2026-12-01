@@ -1,11 +1,12 @@
-# Browser tests: Stage 2.2 sound system (Chrome, Web Audio, emulated iPhone viewport).
+# Browser tests: sound system (Stage 2.2, mixer updated in 2.6) (Chrome, Web Audio, emulated iPhone viewport).
 # These check the audio ENGINE's behaviour (what is started, stopped, faded,
 # limited and how loud the mixed output is) — not how it sounds on a real
 # iPhone speaker, which needs a physical device.
 import asyncio, json, os, sys
 from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _env import OUT, LAUNCH, BASE
+from _env import OUT, LAUNCH, BASE, ROOT
+N_SOUNDS = len(json.load(open(os.path.join(ROOT, 'assets/audio/audio.json')))['sounds'])
 
 results = []
 def check(name, ok, detail=''):
@@ -32,8 +33,8 @@ async def main():
 
         # ---------- before any gesture ----------
         s = await A()
-        check('all 20 sounds load and decode from local files', s['ready'] and s['buffers'] == 20 and s['stats']['decodeErrors'] == 0, f"{s['buffers']} buffers")
-        played_before = await ev("(() => { const d = LongDrive.audio.debugState(); LongDrive.audio.play('uiTap'); LongDrive.audio.nearMiss(1, 1); return LongDrive.audio.debugState().voices; })()")
+        check(f'all {N_SOUNDS} sounds load and decode from local files', s['ready'] and s['buffers'] == N_SOUNDS and s['stats']['decodeErrors'] == 0, f"{s['buffers']} buffers")
+        played_before = await ev("(() => { const d = LongDrive.audio.debugState(); LongDrive.audio.play('uiSelect'); LongDrive.audio.nearMiss(1, 1); return LongDrive.audio.debugState().voices; })()")
         check('nothing plays before the first touch/key (iOS rule)', not s['unlocked'] and played_before == 0 and not s['music'] and not s['engineOn'],
               f"ctx {s['ctx']}, unlocked {s['unlocked']}")
 
@@ -115,14 +116,14 @@ async def main():
         check('Ghost economy untouched by sound (1 charge stored, energy reset)', await ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.energy]') == [1, 0])
 
         # ---------- pause / resume ----------
-        await ev("LongDrive.audio.play('crash')")  # a long one-shot in flight
+        await ev("LongDrive.audio.play('ghostOn')")  # a one-shot in flight
         await page.keyboard.press('Escape'); await page.wait_for_timeout(400)
         s = await A()
-        check('pause: game sound fades to silence, one-shots stopped, music ducked', s['pauseGain'] < 0.01 and
-              not [n for n in s['voiceNames'] if n not in ('uiTap', 'uiStart')] and s['musicDuck'] < 0.6, f"pauseGain {s['pauseGain']} voices {s['voiceNames']} duck {s['musicDuck']}")
+        check('pause: game sound fades to silence, one-shots stopped, music steps back (still playing)', s['pauseGain'] < 0.01 and
+              not [n for n in s['voiceNames'] if not n.startswith('ui')] and s['musicMood'] < 0.75 and s['music'], f"pauseGain {s['pauseGain']} voices {s['voiceNames']} mood {s['musicMood']}")
         await page.keyboard.press('Escape'); await page.wait_for_timeout(500)
         s = await A()
-        check('resume: game sound fades back, engine still running', s['pauseGain'] > 0.95 and s['engineOn'] and s['musicDuck'] > 0.8)
+        check('resume: game sound fades back, engine still running', s['pauseGain'] > 0.95 and s['engineOn'] and s['musicMood'] > 0.7)
 
         # ---------- restart from pause ----------
         await page.keyboard.press('Escape'); await page.wait_for_timeout(300)
@@ -136,7 +137,8 @@ async def main():
         await ev(f"{ADD_CAR}('sedan', 0, 12, 1)")
         await page.wait_for_timeout(500)
         s = await A()
-        check('collision: impact sound, engine winds down, music ducks', s['stats']['played'].get('crash', 0) == p0.get('crash', 0) + 1 and s['musicDuck'] < 0.7)
+        check('collision: layered impact (body + metal + plate + glass), music dips but keeps playing', all(s['stats']['played'].get(k, 0) == p0.get(k, 0) + 1 for k in ('crashBody', 'crashMetal', 'crashPlate', 'crashGlass'))
+              and s['musicDuck'] < 0.8 and s['music'], f"duck {s['musicDuck']}")
         await page.wait_for_timeout(1500)
         s = await A()
         check('game over: game-over sound, engine stopped', await ev('LongDrive.state.current') == 'gameOver' and s['stats']['played'].get('gameOver', 0) == p0.get('gameOver', 0) + 1 and not s['engineOn'])
@@ -166,31 +168,32 @@ async def main():
         await page.click('#btn-sound-pause'); await page.wait_for_timeout(300)
         check('sound panel opens from pause', await ev("document.getElementById('scr-sound').classList.contains('on')"))
         save_before = await ev("localStorage.getItem('longdrive.save')")
-        await page.fill('#snd-sfx', '40'); await page.dispatch_event('#snd-sfx', 'input')
+        await page.fill('#snd-fx', '40'); await page.dispatch_event('#snd-fx', 'input')
         await page.fill('#snd-music', '0'); await page.dispatch_event('#snd-music', 'input')
         await page.wait_for_timeout(400)
         s = await A()
-        check('effects slider sets the effects volume', abs(s['settings']['sfx'] - 0.4) < 1e-6 and abs(s['sfxBus'] - 0.16) < 0.02, f"sfxBus {s['sfxBus']}")
-        check('music slider at 0 turns music off', s['settings']['music'] == 0 and s['musicBus'] < 0.01 and await ev("document.getElementById('snd-music-v').textContent") == 'OFF')
-        await page.wait_for_timeout(700)
-        check('…and stops the music source', not (await A())['music'])
+        check('effects slider sets the effects channel only', abs(s['settings']['fx'] - 0.4) < 1e-6 and abs(s['busTarget']['fx'] - 0.16 * 1.4) < 0.02 and s['busTarget']['engine'] > 0.5, f"bus {s['busTarget']}")
+        check('music slider at 0 silences the music channel', s['settings']['music'] == 0 and s['musicBus'] < 0.01)
+        await page.click('#np-onoff'); await page.wait_for_timeout(700)
+        check('Music off: the song pauses (button says Music off)', not (await A())['music'] and await ev("document.getElementById('np-onoff').textContent") == 'Music off')
         await page.click('#snd-mute'); await page.wait_for_timeout(250)
         s = await A()
         check('mute: everything silent, button says Unmute', s['settings']['muted'] and s['master'] < 0.02 and await ev("document.getElementById('snd-mute').textContent") == 'Unmute')
         saved = json.loads(await ev("localStorage.getItem('longdrive.audio')"))
-        check('settings saved in their own key; game save untouched', saved == {'sfx': 0.4, 'music': 0, 'muted': True} and await ev("localStorage.getItem('longdrive.save')") == save_before, str(saved))
+        check('settings saved in their own key; game save untouched', saved == {'v': 2, 'music': 0, 'engine': 0.75, 'road': 0.55, 'fx': 0.4, 'ui': 0.5, 'musicOn': False, 'sfxOn': True, 'muted': True} and await ev("localStorage.getItem('longdrive.save')") == save_before, str(saved))
         await page.click('#snd-done'); await page.wait_for_timeout(300)
         check('panel closes back to the pause screen', await ev("!document.getElementById('scr-sound').classList.contains('on') && LongDrive.state.current === 'paused'"))
 
         # ---------- reload: settings restored; panel from the start screen ----------
         await page.reload(); await page.wait_for_timeout(2200)
         s = await A()
-        check('after reopening: volumes and mute restored', s['settings'] == {'sfx': 0.4, 'music': 0, 'muted': True} and s['master'] < 0.02)
+        check('after reopening: volumes, music off and mute restored', {k: s['settings'][k] for k in ('fx', 'music', 'musicOn', 'muted')} == {'fx': 0.4, 'music': 0, 'musicOn': False, 'muted': True} and s['master'] < 0.02)
         await page.click('#menu-settings'); await page.wait_for_timeout(300)
         await tap(200, 160); await page.keyboard.press('Space'); await page.wait_for_timeout(300)
         check('start screen: Settings opens the panel; taps/keys on it never start a run',
               await ev("document.getElementById('scr-sound').classList.contains('on')") and await ev('LongDrive.state.current') == 'ready')
-        await page.click('#snd-mute'); await page.click('#snd-done'); await page.wait_for_timeout(300)
+        await page.click('#snd-mute'); await page.click('#np-onoff')
+        await page.fill('#snd-music', '30'); await page.dispatch_event('#snd-music', 'input'); await page.click('#snd-done'); await page.wait_for_timeout(300)
         await page.screenshot(path=os.path.join(OUT, 'sound-start.png'))
         await page.click('#menu-settings'); await page.wait_for_timeout(300)
         await page.screenshot(path=os.path.join(OUT, 'sound-panel.png'))
@@ -222,11 +225,11 @@ async def main():
         D = lambda: ev2('LongDrive.audio.diagnostics()')
         d = await D()
         check('audio session declared as "playback" (not "ambient", which the silent switch mutes)', await ev2('navigator.audioSession.type') == 'playback' and d['session'] == 'playback', str(d['session']))
-        check('before any tap: diagnostics report files loaded, not unlocked', d['files'] == 20 and d['filesTotal'] == 20 and not d['unlocked'] and d['errors'] == [], str(d))
+        check('before any tap: diagnostics report files loaded, not unlocked', d['files'] == N_SOUNDS and d['filesTotal'] == N_SOUNDS and not d['unlocked'] and d['errors'] == [], str(d))
         await pg.click('#menu-settings'); await pg.wait_for_timeout(400)
         txt = await ev2("document.getElementById('snd-diag').textContent")
         check('sound panel shows the diagnostics (files, context, unlock, session, output, playing, errors)',
-              all(k in txt for k in ('FILES', '20/20', 'CONTEXT', 'SESSION', 'playback', 'OUTPUT', 'PLAYING', 'ERRORS')), txt.replace('\n', ' | '))
+              all(k in txt for k in ('FILES', f'{N_SOUNDS}/{N_SOUNDS}', 'SONG', 'CONTEXT', 'SESSION', 'playback', 'OUTPUT', 'PLAYING', 'ERRORS')), txt.replace('\n', ' | '))
         await pg.click('[data-test=tone]'); await pg.wait_for_timeout(250)
         d = await D()
         check('"Test tone" unlocks audio (a tap on the panel is a real gesture) and plays an oscillator tone', d['unlocked'] and d['context'] == 'running' and d['lastTest'].startswith('tone') and 'running' in d['lastTest'], d['lastTest'])
@@ -248,13 +251,13 @@ async def main():
         d = await D()
         check('"Ghost" test plays activation + hum', (await ev2('LongDrive.audio.debugState()'))['stats']['played'].get('ghostOn', 0) == g0 + 1 and 'test engine' in d['playing'], str(d['playing']))
         check('sound check never starts a run', await ev2('LongDrive.state.current') == 'ready')
-        await pg.click('#snd-mute'); await pg.wait_for_timeout(200)
+        await pg.click('#snd-mute'); await pg.wait_for_timeout(600)
         txt = await ev2("document.getElementById('snd-diag').textContent")
         check('diagnostics show MUTED when muted', 'MUTED' in txt)
         await pg.click('#snd-mute')
-        await pg.fill('#snd-sfx', '0'); await pg.dispatch_event('#snd-sfx', 'input'); await pg.wait_for_timeout(700)
-        check('effects volume 0 is reported (explains silence)', 'effects 0%' in await ev2("document.getElementById('snd-diag').textContent"))
-        await pg.fill('#snd-sfx', '80'); await pg.dispatch_event('#snd-sfx', 'input')
+        await pg.fill('#snd-fx', '0'); await pg.dispatch_event('#snd-fx', 'input'); await pg.wait_for_timeout(700)
+        check('effects volume 0 is reported (explains silence)', 'fx 0%' in await ev2("document.getElementById('snd-diag').textContent"))
+        await pg.fill('#snd-fx', '75'); await pg.dispatch_event('#snd-fx', 'input')
         await pg.screenshot(path=os.path.join(OUT, 'sound-check.png'))
         check('no errors in the sound check', not errs2 and (await D())['errors'] == [], '; '.join(errs2) + str((await D())['errors']))
         await ctx2.close()

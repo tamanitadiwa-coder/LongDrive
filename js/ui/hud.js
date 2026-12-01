@@ -69,6 +69,7 @@ export function createHud(root, handlers) {
         <button class="btn ghost" id="menu-garage" type="button">Garage</button>
         <button class="btn ghost" id="menu-settings" type="button">Settings</button>
       </nav>
+      <div class="np-chip" data-np><span class="np-note" aria-hidden="true">♪</span><span class="np-chip-title">—</span><button class="np-chip-skip" type="button" data-np-skip aria-label="Next song">›</button></div>
     </section>
 
     <section class="screen dim" id="scr-pause">
@@ -76,6 +77,7 @@ export function createHud(root, handlers) {
       <button class="btn primary" id="btn-resume" type="button">Resume</button>
       <button class="btn ghost" id="btn-restart-pause" type="button">Restart</button>
       <button class="btn ghost small" id="btn-sound-pause" type="button">Sound</button>
+      <div class="np-chip" data-np><span class="np-note" aria-hidden="true">♪</span><span class="np-chip-title">—</span><button class="np-chip-skip" type="button" data-np-skip aria-label="Next song">›</button></div>
       <p class="pad-hint">✕ / A or MENU to resume · D-pad to choose</p>
       <p class="credit">LongDrive · TAMANY.TECH</p>
     </section>
@@ -98,18 +100,33 @@ export function createHud(root, handlers) {
 
     <section class="screen dim" id="scr-sound" data-ui aria-label="Sound settings">
       <p class="eyebrow">SOUND</p>
-      <div class="snd-row"><label for="snd-sfx">EFFECTS</label><input id="snd-sfx" type="range" min="0" max="100" step="5"><b id="snd-sfx-v"></b></div>
-      <div class="snd-row"><label for="snd-music">MUSIC</label><input id="snd-music" type="range" min="0" max="100" step="5"><b id="snd-music-v"></b></div>
-      <div class="snd-pair">
-        <button class="btn ghost small" id="snd-mute" type="button" aria-pressed="false">Mute all</button>
-        <button class="btn primary small" id="snd-done" type="button">Done</button>
+      <div class="np-card" id="np-card">
+        <p class="np-label">NOW PLAYING</p>
+        <p class="np-title" id="np-title">—</p>
+        <div class="np-bar"><i id="np-prog"></i></div>
+        <p class="np-meta"><span id="np-time">0:00</span><span id="np-next">Next ·</span></p>
+        <div class="snd-pair">
+          <button class="btn ghost small" id="np-onoff" type="button" aria-pressed="true">Music on</button>
+          <button class="btn ghost small" id="np-skip" type="button">Next song</button>
+        </div>
       </div>
+      <div class="snd-row"><label for="snd-music">MUSIC</label><input id="snd-music" data-ch="music" type="range" min="0" max="100" step="5"><b></b></div>
+      <div class="snd-row"><label for="snd-engine">ENGINE</label><input id="snd-engine" data-ch="engine" type="range" min="0" max="100" step="5"><b></b></div>
+      <div class="snd-row"><label for="snd-road">ROAD</label><input id="snd-road" data-ch="road" type="range" min="0" max="100" step="5"><b></b></div>
+      <div class="snd-row"><label for="snd-fx">EFFECTS</label><input id="snd-fx" data-ch="fx" type="range" min="0" max="100" step="5"><b></b></div>
+      <div class="snd-row"><label for="snd-ui">MENUS</label><input id="snd-ui" data-ch="ui" type="range" min="0" max="100" step="5"><b></b></div>
+      <div class="snd-pair">
+        <button class="btn ghost small" id="snd-sfxon" type="button" aria-pressed="true">Effects on</button>
+        <button class="btn ghost small" id="snd-mute" type="button" aria-pressed="false">Mute all</button>
+      </div>
+      <button class="btn primary small snd-done" id="snd-done" type="button">Done</button>
       <p class="eyebrow snd-check">SOUND CHECK</p>
       <div class="snd-tests">
         <button class="btn ghost small" type="button" data-test="tone">Test tone</button>
         <button class="btn ghost small" type="button" data-test="engine">Engine</button>
         <button class="btn ghost small" type="button" data-test="near">Near miss</button>
         <button class="btn ghost small" type="button" data-test="ghost">Ghost</button>
+        <button class="btn ghost small" type="button" data-test="crash">Crash</button>
       </div>
       <pre class="snd-diag" id="snd-diag" aria-live="polite"></pre>
       <p class="snd-note">Sound starts after your first tap. Turn up the iPhone volume (side buttons) and tap Test tone.</p>
@@ -125,7 +142,8 @@ export function createHud(root, handlers) {
     ghostWrap: $('hud-ghost-wrap'), ghostBtn: $('hud-ghost'), ghostArc: $('ghost-arc'), ghostLeft: $('ghost-left'), ghostMax: $('ghost-max'),
     startCareer: $('start-career'), overUnlock: $('over-unlock'), overCareer: $('over-career'),
     start: $('scr-start'), cta: $('start-cta'), pauseScr: $('scr-pause'), over: $('scr-over'),
-    sound: $('hud-sound'), soundScr: $('scr-sound'), sfx: $('snd-sfx'), sfxV: $('snd-sfx-v'), music: $('snd-music'), musicV: $('snd-music-v'), mute: $('snd-mute'),
+    sound: $('hud-sound'), soundScr: $('scr-sound'), mute: $('snd-mute'), sfxOn: $('snd-sfxon'),
+    npTitle: $('np-title'), npProg: $('np-prog'), npTime: $('np-time'), npNext: $('np-next'), npOnOff: $('np-onoff'), npSkip: $('np-skip'),
     overScore: $('over-score'), overNew: $('over-new'), overBest: $('over-best'), overNear: $('over-near'), overCombo: $('over-combo'),
   };
   const popups = Array.from(root.querySelectorAll('.popup'));
@@ -161,17 +179,29 @@ export function createHud(root, handlers) {
   el.sound.addEventListener('click', () => openSound(true));
   $('btn-sound-pause').addEventListener('click', () => openSound(true));
   $('snd-done').addEventListener('click', () => openSound(false));
-  el.sfx.addEventListener('input', () => handlers.onSfx(el.sfx.value / 100));
-  el.music.addEventListener('input', () => handlers.onMusic(el.music.value / 100));
-  el.sfx.addEventListener('change', () => handlers.onUi && handlers.onUi());
+  const sliders = [...root.querySelectorAll('#scr-sound input[data-ch]')];
+  for (const sl of sliders) {
+    sl.addEventListener('input', () => handlers.onVolume(sl.dataset.ch, sl.value / 100));
+    sl.addEventListener('change', () => handlers.onUi && handlers.onUi('nav'));
+  }
   el.mute.addEventListener('click', () => handlers.onMute());
+  el.sfxOn.addEventListener('click', () => handlers.onSfxOn());
+  el.npOnOff.addEventListener('click', () => handlers.onMusicOn());
+  el.npSkip.addEventListener('click', () => handlers.onSkip());
+  const chips = [...root.querySelectorAll('[data-np]')];
+  for (const b of root.querySelectorAll('[data-np-skip]')) b.addEventListener('click', (e) => { e.stopPropagation(); handlers.onSkip(); });
   for (const b of root.querySelectorAll('[data-test]')) {
     b.addEventListener('click', () => handlers.onTest && handlers.onTest(b.dataset.test));
   }
   const diagEl = $('snd-diag');
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
-    if (b && !b.dataset.test && handlers.onUi) handlers.onUi();
+    if (!b || b.dataset.test || b.hasAttribute('data-np-skip') || b === el.npSkip || !handlers.onUi) return;
+    const kind = b.id === 'snd-done' || b.id === 'btn-menu-over' ? 'back'
+      : b === el.npOnOff || b === el.sfxOn || b === el.mute ? 'toggle'
+      : b.id === 'menu-settings' || b.id === 'btn-sound-pause' || b.id === 'hud-sound' ? 'open'
+      : b.id === 'menu-play' || b.id === 'btn-restart' || b.id === 'btn-restart-pause' || b.id === 'btn-resume' ? null : 'select';
+    if (kind) handlers.onUi(kind);
   });
 
   let padOn = false;
@@ -349,6 +379,7 @@ export function createHud(root, handlers) {
       const next = items[(i + step + items.length) % items.length];
       hud.padClear();
       next.classList.add('pad-focus');
+      if (handlers.onUi) handlers.onUi('nav');
       return true;
     },
     /** ✕/A on a menu: press the highlighted control. False if nothing is highlighted. */
@@ -361,11 +392,15 @@ export function createHud(root, handlers) {
     /** Sound diagnostics text (shown in the sound panel). */
     setDiag(d) {
       const pct = (v) => Math.round(v * 100) + '%';
+      const mx = d.mix || {};
+      const m = d.music || {};
       const lines = [
         `FILES     ${d.files}/${d.filesTotal || '?'} loaded`,
         `CONTEXT   ${d.context} · unlocked ${d.unlocked ? 'yes' : 'no — tap a test button'}`,
         `SESSION   ${d.session}`,
-        `OUTPUT    ${d.muted ? 'MUTED' : 'not muted'} · effects ${pct(d.sfx)} · music ${d.music > 0 ? pct(d.music) : 'off'}`,
+        `OUTPUT    ${d.muted ? 'MUTED' : 'not muted'} · effects ${d.sfxOn ? 'on' : 'OFF'} · music ${d.musicOn ? 'on' : 'OFF'}`,
+        `MIX       music ${pct(mx.music || 0)} engine ${pct(mx.engine || 0)} road ${pct(mx.road || 0)} fx ${pct(mx.fx || 0)} menus ${pct(mx.ui || 0)}`,
+        `SONG      ${m.title ? `${m.title} ${m.playing ? '▶' : '❚❚'}` : '—'}${m.blocked ? ' · ' + m.blocked : ''}`,
         `PLAYING   ${d.playing.length ? d.playing.join(', ') : 'nothing'}`,
         `LAST TEST ${d.lastTest || '—'}`,
         `ERRORS    ${d.errors.length ? d.errors.join(' | ') : 'none'}`,
@@ -376,13 +411,39 @@ export function createHud(root, handlers) {
     openSound,
     /** Reflect the current sound settings in the panel and the speaker icon. */
     setSound(st) {
-      el.sfx.value = String(Math.round(st.sfx * 100));
-      el.music.value = String(Math.round(st.music * 100));
-      el.sfxV.textContent = Math.round(st.sfx * 100) + '%';
-      el.musicV.textContent = st.music > 0 ? Math.round(st.music * 100) + '%' : 'OFF';
+      for (const sl of sliders) {
+        const v = st[sl.dataset.ch];
+        sl.value = String(Math.round(v * 100));
+        sl.nextElementSibling.textContent = Math.round(v * 100) + '%';
+      }
+      el.npOnOff.textContent = st.musicOn ? 'Music on' : 'Music off';
+      el.npOnOff.setAttribute('aria-pressed', String(st.musicOn));
+      el.npOnOff.classList.toggle('off', !st.musicOn);
+      el.sfxOn.textContent = st.sfxOn ? 'Effects on' : 'Effects off';
+      el.sfxOn.setAttribute('aria-pressed', String(st.sfxOn));
+      el.sfxOn.classList.toggle('off', !st.sfxOn);
       el.mute.textContent = st.muted ? 'Unmute' : 'Mute all';
       el.mute.setAttribute('aria-pressed', String(st.muted));
       root.classList.toggle('muted', st.muted);
+      root.classList.toggle('music-off', !st.musicOn);
+    },
+    /** Now playing: title, progress, next song (panel + the small chips). */
+    setNowPlaying(np) {
+      const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+      const title = !np.on ? 'Music off' : np.title || (np.blocked ? 'Tap to start music' : 'Starting…');
+      if (el.npTitle.textContent !== title) el.npTitle.textContent = title;
+      const frac = np.on && np.dur ? Math.min(1, np.pos / np.dur) : 0;
+      el.npProg.style.transform = `scaleX(${frac.toFixed(4)})`;
+      const time = np.on && np.title ? `${mmss(np.pos)} / ${mmss(np.dur)}` : '';
+      if (el.npTime.textContent !== time) el.npTime.textContent = time;
+      const next = np.on ? `Next · ${np.next}` : '';
+      if (el.npNext.textContent !== next) el.npNext.textContent = next;
+      el.npSkip.disabled = !np.on;
+      for (const c of chips) {
+        const t = c.querySelector('.np-chip-title');
+        if (t.textContent !== title) t.textContent = title;
+        c.classList.toggle('off', !np.on);
+      }
     },
 
     /** Career line on the start screen. */
