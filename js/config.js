@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.2.5',
+  version: '0.2.6',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -33,6 +33,7 @@ export const CONFIG = Object.freeze({
   gamepad: Object.freeze({
     stickOn: 0.6,        // left stick must pass 60% to count as a lane change…
     stickOff: 0.32,      // …and come back inside 32% before it can count again
+    stickDominance: 1.15, // and be mainly sideways: |x| > |y| × this (no up/down or diagonal drift)
     cooldownMs: 140,     // minimum time between controller lane changes
     restartGuardMs: 600, // ✕ can't restart until this long after a crash
   }),

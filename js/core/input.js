@@ -23,7 +23,6 @@ export const INTENT = Object.freeze({
   CONFIRM: 'confirm',
   PAUSE: 'pause',
   GHOST: 'ghost',
-  PHASE: 'ghost', // legacy name used by gamepad.js (L1) — same action
 });
 
 const KEYMAP = Object.freeze({

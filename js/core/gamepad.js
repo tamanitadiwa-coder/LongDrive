@@ -9,7 +9,7 @@
 //  • A short cooldown stops D-pad + stick (or a bouncing stick) from
 //    doubling up.
 //  • ✕ (Cross) = start / restart / resume, OPTIONS = pause / resume,
-//    L1 = PHASE (once per press; only during an active run).
+//    L1 = GHOST (once per press; only during an active run).
 // Steering is only sent while a run is active (canSteer); directions held
 // at other times are absorbed, so nothing fires the moment play resumes.
 //
@@ -31,6 +31,7 @@ export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect })
     mapping: '',
     index: -1,
     lx: 0,
+    ly: 0,
     held: '',          // buttons/directions currently held (debug)
     last: '—',         // last input sent (debug)
     sent: 0,           // inputs sent this session
@@ -111,17 +112,22 @@ export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect })
     const left = pressed(b[BTN.LEFT]);
     const right = pressed(b[BTN.RIGHT]);
     const x = pad.axes && pad.axes.length ? pad.axes[0] : 0;
+    const y = pad.axes && pad.axes.length > 1 ? pad.axes[1] : 0;
     info.lx = x;
+    info.ly = y;
 
     // ---- Stick: hysteresis latch (drift inside the deadzone never counts)
     let stickEdge = 0;
     const ax = Math.abs(x);
-    if (stickDir === 0 && ax >= cfg.stickOn) {
+    // A lane change needs a deliberate SIDEWAYS push: up/down or diagonal
+    // drift never counts (|x| must dominate |y|).
+    const sideways = ax > Math.abs(y) * cfg.stickDominance;
+    if (stickDir === 0 && ax >= cfg.stickOn && sideways) {
       stickDir = Math.sign(x);
       stickEdge = stickDir;
     } else if (stickDir !== 0 && (ax <= cfg.stickOff || Math.sign(x) === -stickDir)) {
       stickDir = 0;
-      if (ax >= cfg.stickOn) { stickDir = Math.sign(x); stickEdge = stickDir; } // flicked straight across
+      if (ax >= cfg.stickOn && sideways) { stickDir = Math.sign(x); stickEdge = stickDir; } // flicked straight across
     }
 
     // ---- Lane changes (press edges only)
@@ -136,7 +142,7 @@ export function createGamepad({ input, cfg, canSteer, onConnect, onDisconnect })
     // ---- Buttons (press edges only)
     if (cross && !prev.cross) send(INTENT.CONFIRM, now);
     if (options && !prev.options) send(INTENT.PAUSE, now);
-    if (l1 && !prev.l1 && canSteer()) send(INTENT.PHASE, now);
+    if (l1 && !prev.l1 && canSteer()) send(INTENT.GHOST, now);
 
     prev.cross = cross;
     prev.options = options;

@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.1 in progress (v0.2.5): Phase 1 vehicles ✓, Phase 2 Ghost ✓.
+**Status:** Stage 2.1 in progress (v0.2.6): Phase 1 vehicles ✓, Phase 2 Ghost ✓, Phase 3 controller ✓.
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -103,7 +103,8 @@ Optional flags:
 
 **Controller notes**
 
-- **What counts as one lane:** one press, or one push of the stick past 60%. Holding never repeats. The stick must return inside 32% before it counts again, so drift and jitter are ignored.
+- **What counts as one lane:** one press, or one push of the stick past 60%. The push must be mainly sideways (|x| > 1.15 × |y|), so up/down or diagonal drift never counts. Holding never repeats. The stick must return inside 32% before it counts again, so drift and jitter are ignored.
+- **L1 = GHOST:** one activation per press, only during a run. A button held while the controller (re)connects is ignored.
 - **Disconnecting mid-run** pauses the game.
 - **The controller is optional;** touch always works.
 - **iPhone:** the browser may only see a Bluetooth controller after its first button press. A controller works in Safari; inside a Home Screen app it may not be exposed, depending on the iOS version. The debug overlay (`?debug=1`) shows what the browser reports.
