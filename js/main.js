@@ -93,35 +93,51 @@ const pad = createGamepad({
 });
 
 // ---------- Opening splash ----------
-// Runs while the art loads. Ends once BOTH the game is ready and the
-// sequence has played (~2.6 s on a fresh launch; instantly in the same
-// session). A tap skips the rest as soon as the game is ready.
+// The TAMANY.TECH opening plays once per application launch — i.e. once
+// per page load: a new tab, a reopened browser or a cold start of the
+// Home Screen app. It deliberately never reads or writes localStorage,
+// sessionStorage or IndexedDB, so saved progress can never skip it and
+// it can never touch saved progress. Inside a running session nothing
+// replays it: menus, restarts and pauses are in-page state changes, and
+// returning from the background resumes the same page (the splash
+// element is removed from the page once it has finished).
+//
+// It ends when BOTH the sequence has played (SPLASH_MIN_MS) and the game
+// is ready. If loading takes longer, the title stays with its loading line
+// until it is. Once the brand has been on screen a tap can skip the rest.
 
 const splash = document.getElementById('splash');
 let splashOpen = !!splash;
 let assetsReady = false;
 let splashSkip = false;
-const SPLASH_MIN_MS = document.documentElement.classList.contains('splash-quick') ? 0 : 2600;
+const QUICK = document.documentElement.classList.contains('splash-quick'); // test flag only
+const SPLASH_MIN_MS = QUICK ? 0 : 3500;
+const SPLASH_SKIP_AFTER_MS = QUICK ? 0 : 1700; // POWERED BY TAMANY.TECH has been shown
+const splashT0 = performance.now();
+let splashTimer = 0;
 
 function endSplash() {
   if (!splashOpen) return;
-  if (!assetsReady) {
-    splash.classList.add('loading'); // show the slim loading bar only if we're actually waiting
-    return;
-  }
-  const wait = splashSkip ? 0 : SPLASH_MIN_MS - performance.now();
+  clearTimeout(splashTimer);
+  if (!assetsReady) return; // boot() calls again when ready
+  const wait = splashSkip ? 0 : SPLASH_MIN_MS - (performance.now() - splashT0);
   if (wait > 0) {
-    setTimeout(endSplash, wait);
+    splashTimer = setTimeout(endSplash, wait);
     return;
   }
   splashOpen = false;
-  try { sessionStorage.setItem('longdrive.splashSeen', '1'); } catch (_) { /* ignore */ }
-  splash.classList.add('out');
-  setTimeout(() => splash.remove(), 500);
+  splash.classList.add('done'); // loading line fills…
+  setTimeout(() => {
+    splash.classList.add('out'); // …then the opening fades into the menu
+    setTimeout(() => splash.remove(), 500);
+  }, QUICK ? 0 : 320);
 }
 if (splash) {
-  splash.addEventListener('pointerdown', () => { splashSkip = true; endSplash(); });
-  setTimeout(endSplash, SPLASH_MIN_MS); // reveals the loading bar if art is slow
+  splash.addEventListener('pointerdown', () => {
+    if (performance.now() - splashT0 < SPLASH_SKIP_AFTER_MS) return;
+    splashSkip = true;
+    endSplash();
+  });
 }
 
 // ---------- Actions → state transitions ----------
@@ -263,15 +279,13 @@ function registerServiceWorker() {
     return;
   }
 
-  // When a new release's service worker takes over, reload once so the
-  // player gets the new files immediately. Never interrupts a run.
+  // When a new release's service worker takes over mid-session, the page
+  // is NOT reloaded: a reload would be a second launch (and replay the
+  // opening). The running copy keeps working; the next launch opens the
+  // new release, which the service worker has already cached.
   const hadController = !!navigator.serviceWorker.controller;
-  let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloading) return;
-    if (state.is(STATES.PLAYING) || state.is(STATES.PAUSED)) return;
-    reloading = true;
-    location.reload();
+    if (hadController) swStatus = 'updated (next launch)';
   });
 
   navigator.serviceWorker

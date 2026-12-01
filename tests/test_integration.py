@@ -9,7 +9,7 @@ from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _env import LAUNCH, BASE, OUT
 
-SEEN = "sessionStorage.setItem('longdrive.splashSeen','1')"
+SEEN = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true"
 FAKE_PAD = """(() => {
   const mk = () => ({ pressed: false, value: 0, touched: false });
   window.__pad = { id: 'Wireless Controller (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard',

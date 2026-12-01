@@ -6,7 +6,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE
-SEEN = "sessionStorage.setItem('longdrive.splashSeen','1')"
+SEEN = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true"
 results = []
 def check(name, ok, detail=''):
     results.append(bool(ok)); print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if detail else ''))

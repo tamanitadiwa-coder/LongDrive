@@ -30,7 +30,7 @@ async def main():
         page = await ctx.new_page(); ev = page.evaluate
         errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
         await page.add_init_script(FAKE)
-        await page.add_init_script("sessionStorage.setItem('longdrive.splashSeen','1')")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
         await page.goto(BASE); await page.wait_for_timeout(1800)
         w = page.wait_for_timeout
         lane = lambda: ev('LongDrive.game.player.lane')
@@ -194,7 +194,7 @@ async def main():
         ctx2 = await b.new_context(viewport={'width': 393, 'height': 852}, is_mobile=True, has_touch=True)
         p2 = await ctx2.new_page(); e2 = []
         p2.on('pageerror', lambda e: e2.append(str(e)))
-        await p2.add_init_script("sessionStorage.setItem('longdrive.splashSeen','1')")
+        await p2.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
         await p2.add_init_script("Object.defineProperty(Navigator.prototype, 'getGamepads', { value: undefined, configurable: true })")
         await p2.goto(BASE); await p2.wait_for_timeout(1800)
         await p2.keyboard.press('Space'); await p2.wait_for_timeout(300)

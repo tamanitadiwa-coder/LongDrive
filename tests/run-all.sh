@@ -2,9 +2,11 @@
 # Runs every LongDrive test suite. Serve the parent folder on :8000 first (see tests/README.md).
 cd "$(dirname "$0")/.." || exit 1
 fail=0
-node tests/sim_test.mjs | tail -1 || fail=1
+node tests/sim_test.mjs > tests/out/sim_test.log 2>&1 || fail=1; grep -E '^FAIL|passed' tests/out/sim_test.log; [ "$(grep -c '^FAIL' tests/out/sim_test.log)" = 0 ] || fail=1
 for t in test_longdrive test_ghost test_gamepad test_vehicles test_integration test_opening; do
   echo "== $t"
-  python3 tests/$t.py | grep -E "^FAIL|passed|^PASS every" || fail=1
+  python3 tests/$t.py > "tests/out/$t.log" 2>&1 || fail=1
+  grep -E "^FAIL|passed|^PASS every|Traceback" "tests/out/$t.log"
 done
+[ $fail = 0 ] && echo 'ALL SUITES PASSED' || echo 'SOME SUITES FAILED'
 exit $fail

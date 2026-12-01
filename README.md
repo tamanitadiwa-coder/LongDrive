@@ -45,12 +45,14 @@ GHOST is a skill-earned emergency ability: for 1.8 s the car turns ghostly (ice-
 
 ## Opening
 
-On a fresh launch, a short TAMANY.TECH sequence plays (about 2.6 s, while the game loads), then the start screen appears.
+The TAMANY.TECH opening plays **every time the game is launched** — a new tab, a reopened browser or a cold start of the Home Screen app, online or offline. Sequence (about 3.5 s, while the game loads): black → TAMANY.TECH → POWERED BY TAMANY.TECH → LongDrive title with a loading line → start screen.
 
-- A tap skips it once the game is ready.
-- It is skipped for the rest of the session.
-- `?splash=0` skips it.
-- It is pure HTML/CSS, so it shows instantly and works offline.
+- It never reads or writes localStorage, sessionStorage or IndexedDB, so saved progress can't skip it and it can't touch saved progress.
+- Once per launch: returning to the menu, restarting, pausing, or coming back from the background never replays it.
+- A tap skips the rest once POWERED BY TAMANY.TECH has shown (after ~1.7 s). If loading is slow, the title and loading line stay until the game is ready.
+- A new release downloaded mid-session does **not** reload the page (that would replay the opening); it opens on the next launch.
+- Pure HTML/CSS, so it shows on the first frame and works offline.
+- Automated tests skip it with a `window.__LONGDRIVE_TEST_NO_SPLASH__` flag injected before load; by hand, `?debug=1&splash=0`.
 
 ## Deployment (GitHub Pages)
 

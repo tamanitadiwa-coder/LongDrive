@@ -25,46 +25,47 @@
        sw.js. Versioned addresses stop the browser mixing a new page with
        old cached code (GitHub Pages lets browsers reuse files for 10 min). -->
   <link rel="preload" href="assets/fonts/saira-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/main.css?v=0.2.7">
+  <link rel="stylesheet" href="css/main.css?v=0.2.8">
 
   <!-- Every game module is loaded through this map, so each release uses
        fresh addresses for all its code files. -->
   <script type="importmap">
   {
     "imports": {
-      "./js/main.js": "./js/main.js?v=0.2.7",
-      "./js/config.js": "./js/config.js?v=0.2.7",
-      "./js/core/loop.js": "./js/core/loop.js?v=0.2.7",
-      "./js/core/renderer.js": "./js/core/renderer.js?v=0.2.7",
-      "./js/core/state.js": "./js/core/state.js?v=0.2.7",
-      "./js/core/input.js": "./js/core/input.js?v=0.2.7",
-      "./js/core/storage.js": "./js/core/storage.js?v=0.2.7",
-      "./js/core/debug.js": "./js/core/debug.js?v=0.2.7",
-      "./js/core/gamepad.js": "./js/core/gamepad.js?v=0.2.7",
-      "./js/game/rng.js": "./js/game/rng.js?v=0.2.7",
-      "./js/game/view.js": "./js/game/view.js?v=0.2.7",
-      "./js/game/assets.js": "./js/game/assets.js?v=0.2.7",
-      "./js/game/road.js": "./js/game/road.js?v=0.2.7",
-      "./js/game/environment.js": "./js/game/environment.js?v=0.2.7",
-      "./js/game/fairness.js": "./js/game/fairness.js?v=0.2.7",
-      "./js/game/traffic.js": "./js/game/traffic.js?v=0.2.7",
-      "./js/game/player.js": "./js/game/player.js?v=0.2.7",
-      "./js/game/scoring.js": "./js/game/scoring.js?v=0.2.7",
-      "./js/game/progression.js": "./js/game/progression.js?v=0.2.7",
-      "./js/game/game.js": "./js/game/game.js?v=0.2.7",
-      "./js/ui/hud.js": "./js/ui/hud.js?v=0.2.7"
+      "./js/main.js": "./js/main.js?v=0.2.8",
+      "./js/config.js": "./js/config.js?v=0.2.8",
+      "./js/core/loop.js": "./js/core/loop.js?v=0.2.8",
+      "./js/core/renderer.js": "./js/core/renderer.js?v=0.2.8",
+      "./js/core/state.js": "./js/core/state.js?v=0.2.8",
+      "./js/core/input.js": "./js/core/input.js?v=0.2.8",
+      "./js/core/storage.js": "./js/core/storage.js?v=0.2.8",
+      "./js/core/debug.js": "./js/core/debug.js?v=0.2.8",
+      "./js/core/gamepad.js": "./js/core/gamepad.js?v=0.2.8",
+      "./js/game/rng.js": "./js/game/rng.js?v=0.2.8",
+      "./js/game/view.js": "./js/game/view.js?v=0.2.8",
+      "./js/game/assets.js": "./js/game/assets.js?v=0.2.8",
+      "./js/game/road.js": "./js/game/road.js?v=0.2.8",
+      "./js/game/environment.js": "./js/game/environment.js?v=0.2.8",
+      "./js/game/fairness.js": "./js/game/fairness.js?v=0.2.8",
+      "./js/game/traffic.js": "./js/game/traffic.js?v=0.2.8",
+      "./js/game/player.js": "./js/game/player.js?v=0.2.8",
+      "./js/game/scoring.js": "./js/game/scoring.js?v=0.2.8",
+      "./js/game/progression.js": "./js/game/progression.js?v=0.2.8",
+      "./js/game/game.js": "./js/game/game.js?v=0.2.8",
+      "./js/ui/hud.js": "./js/ui/hud.js?v=0.2.8"
     }
   }
   </script>
 
-  <!-- Opening: full sequence on a fresh launch; within the same session it
-       is skipped (no delay on reloads/updates). ?splash=0 skips it too. -->
+  <!-- Opening: the TAMANY.TECH sequence plays on EVERY launch (fresh tab,
+       reopened browser, Home Screen app). It never reads storage, so saved
+       progress can't skip it. Only automated tests may skip it, through a
+       window flag they inject before load (or ?debug=1&splash=0 by hand). -->
   <script>
-    try {
-      if (sessionStorage.getItem('longdrive.splashSeen') === '1' || /[?&]splash=0\b/.test(location.search)) {
-        document.documentElement.classList.add('splash-quick');
-      }
-    } catch (e) {}
+    if (window.__LONGDRIVE_TEST_NO_SPLASH__ === true ||
+        (/[?&]debug=1\b/.test(location.search) && /[?&]splash=0\b/.test(location.search))) {
+      document.documentElement.classList.add('splash-quick');
+    }
   </script>
 
   <!-- Start-up safety net (plain script, so it runs even if the game's
@@ -134,7 +135,7 @@
   <!-- Loader: starts the game and reports exactly why if it cannot. -->
   <script>
     (function () {
-      var expected = '0.2.7';
+      var expected = '0.2.8';
       var show = window.__LONGDRIVE_SHOW__;
       var timer = setTimeout(function () {
         if (!window.__LONGDRIVE_BOOTED__) show('The game is taking too long to start. Check your connection and reload.');

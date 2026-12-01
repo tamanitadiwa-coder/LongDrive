@@ -4,7 +4,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE   # same sub-path as GitHub Pages
-VER = '0.2.7'
+VER = '0.2.8'
 CACHE = f'longdrive-v{VER}'
 results = []
 
@@ -43,7 +43,7 @@ async def main():
         # ================= Desktop =================
         ctx = await browser.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=2)
         page = await ctx.new_page(); ev = page.evaluate
-        await page.add_init_script("sessionStorage.setItem('longdrive.splashSeen','1')")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
         errors, failed_req = [], []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
@@ -144,7 +144,7 @@ async def main():
         ctx = await browser.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True,
             user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')
         page = await ctx.new_page(); ev = page.evaluate
-        await page.add_init_script("sessionStorage.setItem('longdrive.splashSeen','1')")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
         errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
         await page.goto(BASE + '?debug=1&seed=5'); await page.wait_for_timeout(1800)
         cdp = await ctx.new_cdp_session(page)
@@ -236,7 +236,7 @@ async def main():
         # ================= Offline under /LongDrive/ =================
         ctx = await browser.new_context(viewport={'width': 393, 'height': 852})
         page = await ctx.new_page(); ev = page.evaluate
-        await page.add_init_script("sessionStorage.setItem('longdrive.splashSeen','1')")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
         errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
         await page.goto(BASE + '?sw=1&debug=1')
         await ev('navigator.serviceWorker.ready.then(()=>true)'); await page.wait_for_timeout(1200)
@@ -255,7 +255,7 @@ async def main():
         # ================= Release update (fresh visit, as on a phone) =================
         ctx = await browser.new_context(viewport={'width': 393, 'height': 852})
         page = await ctx.new_page(); ev = page.evaluate
-        await page.add_init_script("sessionStorage.setItem('longdrive.splashSeen','1')")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
         await page.goto(BASE + '?sw=1&debug=1')
         await page.wait_for_function('!!navigator.serviceWorker.controller', timeout=8000)
         await page.wait_for_timeout(2000)  # let the first install settle, like a real first visit
@@ -270,9 +270,14 @@ async def main():
                 await page.wait_for_timeout(1000)
                 try: keys = await ev('caches.keys()')
                 except Exception: continue
-                if keys == ['longdrive-v9.9.9'] and len(loads) >= 2: break
+                if keys == ['longdrive-v9.9.9']: break
+            await page.wait_for_timeout(1500)
             check('update: new release replaces old cache', keys == ['longdrive-v9.9.9'], str(keys))
-            check('update: page auto-reloaded into new version', len(loads) >= 2, f'loads {len(loads)}')
+            check('update: running session NOT reloaded mid-session (would replay the opening)',
+                  len(loads) == 1 and await ev("LongDrive.state.current") == 'ready', f'loads {len(loads)}')
+            await page.goto(BASE + '?sw=1&debug=1'); await page.wait_for_timeout(1500)
+            check('update: next launch opens under the new release, game ready',
+                  await ev("caches.keys()") == ['longdrive-v9.9.9'] and await ev("!!navigator.serviceWorker.controller && LongDrive.state.current === 'ready'"))
         finally:
             open(swp, 'w').write(orig)
         await ctx.close()
