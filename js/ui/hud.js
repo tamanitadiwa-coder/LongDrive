@@ -7,8 +7,8 @@
 
 const fmt = (n) => Math.floor(n).toLocaleString('en-US');
 
-// PHASE glyph: an arrow with two fading echoes (original)
-const PHASE_SVG = `
+// GHOST glyph: an arrow with two fading echoes (original)
+const GHOST_SVG = `
 <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor">
 <path d="M12 2.5 19 9.5h-4.2L12 6.7 9.2 9.5H5z"/>
 <path d="M12 9 19 16h-4.2L12 13.2 9.2 16H5z" opacity=".55"/>
@@ -43,12 +43,13 @@ export function createHud(root, handlers) {
     <div id="hud-popups"><div class="popup"></div><div class="popup"></div><div class="popup"></div><div class="popup"></div></div>
     <div id="hud-hint">${HINT_SVG}<p id="hint-text">SWIPE LEFT OR RIGHT</p></div>
     <div id="hud-pad" aria-hidden="true">${PAD_SVG}</div>
-    <div id="hud-phase-wrap">
-      <button class="phase-btn" id="hud-phase" type="button" tabindex="-1" aria-label="Phase">
-        <svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="29"/><circle class="arc" id="phase-arc" cx="32" cy="32" r="29"/></svg>
-        <span class="glyph">${PHASE_SVG}</span>
+    <div id="hud-ghost-wrap">
+      <button class="ghost-btn" id="hud-ghost" type="button" tabindex="-1" aria-label="Ghost">
+        <svg class="ring" viewBox="0 0 64 64" aria-hidden="true"><circle class="track" cx="32" cy="32" r="29"/><circle class="arc" id="ghost-arc" cx="32" cy="32" r="29"/></svg>
+        <span class="glyph">${GHOST_SVG}</span>
       </button>
-      <p class="phase-label"><span class="nm">PHASE</span> <b id="phase-left">1</b><span class="mx" id="phase-max">/1</span></p>
+      <div class="ghost-energy" id="ghost-energy" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p class="ghost-label"><span class="nm">GHOST</span> <b id="ghost-left">0</b><span class="mx" id="ghost-max">/1</span></p>
     </div>
     <div id="hud-toast" role="status" aria-live="polite"></div>
 
@@ -87,7 +88,8 @@ export function createHud(root, handlers) {
     pause: $('hud-pause'), score: $('hud-score'), scoreVal: $('hud-score-val'), bestVal: $('hud-best-val'),
     combo: $('hud-combo'), comboVal: $('hud-combo-val'), hint: $('hud-hint'), hintText: $('hint-text'),
     pad: $('hud-pad'), toast: $('hud-toast'),
-    phaseWrap: $('hud-phase-wrap'), phaseBtn: $('hud-phase'), phaseArc: $('phase-arc'), phaseLeft: $('phase-left'), phaseMax: $('phase-max'),
+    ghostEnergy: $('ghost-energy'),
+    ghostWrap: $('hud-ghost-wrap'), ghostBtn: $('hud-ghost'), ghostArc: $('ghost-arc'), ghostLeft: $('ghost-left'), ghostMax: $('ghost-max'),
     startCareer: $('start-career'), overUnlock: $('over-unlock'), overCareer: $('over-career'),
     start: $('scr-start'), cta: $('start-cta'), pauseScr: $('scr-pause'), over: $('scr-over'),
     overScore: $('over-score'), overNew: $('over-new'), overBest: $('over-best'), overNear: $('over-near'), overCombo: $('over-combo'),
@@ -96,14 +98,14 @@ export function createHud(root, handlers) {
   let popIdx = 0;
 
   el.pause.addEventListener('click', () => handlers.onPause());
-  // Phase reacts on touch-down (no waiting for the finger to lift).
-  el.phaseBtn.addEventListener('pointerdown', (e) => {
+  // Ghost reacts on touch-down (no waiting for the finger to lift).
+  el.ghostBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    handlers.onPhase();
+    handlers.onGhost();
   });
   const ARC_LEN = 2 * Math.PI * 29;
-  el.phaseArc.style.strokeDasharray = ARC_LEN.toFixed(2);
-  let phaseKey = '';
+  el.ghostArc.style.strokeDasharray = ARC_LEN.toFixed(2);
+  let ghostKey = '';
   $('btn-resume').addEventListener('click', () => handlers.onResume());
   $('btn-restart-pause').addEventListener('click', () => handlers.onRestart());
   $('btn-restart').addEventListener('click', () => handlers.onRestart());
@@ -149,7 +151,7 @@ export function createHud(root, handlers) {
       show(el.pauseScr, state === 'paused');
       show(el.over, state === 'gameOver');
       show(el.pause, state === 'playing');
-      show(el.phaseWrap, state === 'playing');
+      show(el.ghostWrap, state === 'playing');
       show(el.score, state !== 'boot');
       if (state === 'ready' || state === 'playing') {
         show(el.hint, true);
@@ -201,19 +203,33 @@ export function createHud(root, handlers) {
       p.classList.add('go');
     },
 
-    /** Phase button + "PHASE n/max" readout. Cheap: only touches the DOM on change. */
-    setPhase(charges, capacity, active, frac, locked) {
+    /**
+     * Ghost button, energy meter (0–3 segments) and "GHOST charges/storage".
+     * Cheap: only touches the DOM when something changes.
+     */
+    setGhost(charges, capacity, energy, active, frac, locked) {
       const st = active ? 'active' : charges > 0 && !locked ? 'ready' : charges > 0 ? 'locked' : 'empty';
-      const key = charges + '|' + capacity + '|' + st;
-      if (key !== phaseKey) {
-        phaseKey = key;
-        el.phaseLeft.textContent = String(charges);
-        el.phaseMax.textContent = '/' + capacity;
-        el.phaseWrap.dataset.state = st;
-        el.phaseBtn.setAttribute('aria-label', `Phase, ${charges} of ${capacity} left`);
-        if (!active) el.phaseArc.style.strokeDashoffset = st === 'empty' ? ARC_LEN.toFixed(2) : '0';
+      const key = charges + '|' + capacity + '|' + energy + '|' + st;
+      if (key !== ghostKey) {
+        ghostKey = key;
+        el.ghostLeft.textContent = String(charges);
+        el.ghostMax.textContent = '/' + capacity;
+        el.ghostWrap.dataset.state = st;
+        el.ghostWrap.dataset.energy = String(energy);
+        const pips = el.ghostEnergy.children;
+        for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('on', i < energy);
+        el.ghostBtn.setAttribute('aria-label', `Ghost: ${charges} of ${capacity} stored, energy ${energy} of 3`);
+        if (!active) el.ghostArc.style.strokeDashoffset = st === 'empty' ? ARC_LEN.toFixed(2) : '0';
       }
-      if (active) el.phaseArc.style.strokeDashoffset = (ARC_LEN * (1 - frac)).toFixed(2);
+      if (active) el.ghostArc.style.strokeDashoffset = (ARC_LEN * (1 - frac)).toFixed(2);
+    },
+
+    /** Brief feedback: 'energy' (segment filled), 'charge' (+1 stored), 'full' (cycle completed, storage full). */
+    ghostEvent(evt) {
+      const cls = evt === 'charge' ? 'fx-charge' : evt === 'full' ? 'fx-full' : 'fx-energy';
+      el.ghostWrap.classList.remove('fx-charge', 'fx-full', 'fx-energy');
+      void el.ghostWrap.offsetWidth; // restart the animation
+      el.ghostWrap.classList.add(cls);
     },
 
     /** Career line on the start screen. */
@@ -222,7 +238,7 @@ export function createHud(root, handlers) {
     },
 
     gameOver(result, best, isNew, career) {
-      el.overUnlock.textContent = career && career.unlocked ? `PHASE UPGRADED · ${career.capacity}/${career.capacity}` : '';
+      el.overUnlock.textContent = career && career.unlocked ? `GHOST STORAGE UPGRADED · ${career.capacity}` : '';
       show(el.overUnlock, !!(career && career.unlocked));
       el.overCareer.textContent = career ? career.line : '';
       el.overScore.textContent = fmt(result.score);

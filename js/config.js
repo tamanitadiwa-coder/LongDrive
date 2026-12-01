@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.2.4',
+  version: '0.2.5',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -86,15 +86,18 @@ export const CONFIG = Object.freeze({
     closePassGap: 0.45,    // edge-to-edge metres that counts as a close pass
   }),
 
-  // PHASE: a limited emergency ability — the car turns ghostly and passes
-  // through traffic for a short time.
-  phase: Object.freeze({
+  // GHOST: a skill-earned emergency ability — the car turns ghostly and
+  // passes through traffic for a short time. Runs start with 0 charges and
+  // 0 energy; every 3 unique near misses store 1 charge (if there is room).
+  ghost: Object.freeze({
+    energyPerCharge: 3,    // near misses per charge (fixed by the spec)
+    nearMissDuringGhost: false, // risk-free near misses while immune don't count
     durationSec: 1.8,      // immunity window
     maxGraceSec: 0.8,      // if it ends while inside a car, stay ghosted until clear (capped)
     relockSec: 0.3,        // after it ends, ignore presses this long (no accidental chaining)
     warnSec: 0.45,         // the car flickers in the last part so the end is never a surprise
-    maxCapacity: 3,        // hard cap, whatever the progression says
-    // Permanent progression by CAREER score (total of all runs).
+    maxCapacity: 3,        // storage hard cap, whatever the progression says
+    // Permanent storage progression by CAREER score (total of all runs).
     unlocks: Object.freeze([
       Object.freeze({ charges: 1, careerScore: 0 }),
       Object.freeze({ charges: 2, careerScore: 10000 }),

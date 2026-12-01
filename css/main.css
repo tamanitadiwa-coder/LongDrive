@@ -21,7 +21,7 @@
   --silver: #b8bcc2;
   --white: #ffffff;
   --lime: #c6ff00; /* accent — use sparingly */
-  --ice: #6fe3ff;  /* PHASE + studio accent */
+  --ice: #6fe3ff;  /* GHOST + studio accent */
 
   /* Safe-area insets (notch, Dynamic Island, home indicator). */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -528,9 +528,9 @@ body {
   display: block;
 }
 
-/* ================= PHASE ================= */
+/* ================= GHOST ================= */
 
-#hud-phase-wrap {
+#hud-ghost-wrap {
   position: absolute;
   right: calc(var(--safe-right) + 16px);
   bottom: calc(var(--safe-bottom) + 22px);
@@ -541,10 +541,10 @@ body {
   opacity: 0;
   transition: opacity 0.25s ease;
 }
-#hud-phase-wrap.on {
+#hud-ghost-wrap.on {
   opacity: 1;
 }
-.phase-btn {
+.ghost-btn {
   position: relative;
   width: 68px;
   height: 68px;
@@ -558,43 +558,43 @@ body {
   pointer-events: none;
   transition: transform 0.12s ease, opacity 0.2s ease, box-shadow 0.2s ease;
 }
-#hud-phase-wrap.on .phase-btn {
+#hud-ghost-wrap.on .ghost-btn {
   pointer-events: auto;
 }
-.phase-btn:active {
+.ghost-btn:active {
   transform: scale(0.94);
 }
-.phase-btn .ring {
+.ghost-btn .ring {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   transform: rotate(-90deg);
 }
-.phase-btn .ring circle {
+.ghost-btn .ring circle {
   fill: none;
   stroke-width: 3;
 }
-.phase-btn .ring .track {
+.ghost-btn .ring .track {
   stroke: rgba(255, 255, 255, 0.1);
 }
-.phase-btn .ring .arc {
+.ghost-btn .ring .arc {
   stroke: var(--ice);
   stroke-linecap: round;
   transition: stroke-dashoffset 0.08s linear;
 }
-.phase-btn .glyph {
+.ghost-btn .glyph {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.phase-btn .glyph svg {
+.ghost-btn .glyph svg {
   width: 26px;
   height: 26px;
 }
-.phase-label {
+.ghost-label {
   margin: 0;
   font-weight: 600;
   font-size: 10px;
@@ -602,10 +602,10 @@ body {
   color: var(--silver);
   white-space: nowrap;
 }
-.phase-label .nm {
+.ghost-label .nm {
   color: var(--ice);
 }
-.phase-label b {
+.ghost-label b {
   font-family: var(--display);
   font-weight: 800;
   font-style: italic;
@@ -613,29 +613,29 @@ body {
   letter-spacing: 0;
   color: var(--white);
 }
-.phase-label .mx {
+.ghost-label .mx {
   font-weight: 600;
   font-size: 11px;
   letter-spacing: 0;
   color: rgba(184, 188, 194, 0.6);
 }
 /* states */
-#hud-phase-wrap[data-state='active'] .phase-btn {
+#hud-ghost-wrap[data-state='active'] .ghost-btn {
   box-shadow: inset 0 0 0 1px rgba(111, 227, 255, 0.5), 0 0 18px rgba(111, 227, 255, 0.35);
 }
-#hud-phase-wrap[data-state='locked'] .phase-btn {
+#hud-ghost-wrap[data-state='locked'] .ghost-btn {
   opacity: 0.6;
 }
-#hud-phase-wrap[data-state='empty'] .phase-btn {
+#hud-ghost-wrap[data-state='empty'] .ghost-btn {
   opacity: 0.32;
   color: var(--silver);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
-#hud-phase-wrap[data-state='empty'] .phase-label b {
+#hud-ghost-wrap[data-state='empty'] .ghost-label b {
   color: rgba(184, 188, 194, 0.6);
 }
 
-/* +PHASE pop-up uses the ice accent */
+/* +GHOST pop-up uses the ice accent */
 #hud-popups .popup.ice {
   color: var(--ice);
   font-size: 18px;
@@ -805,4 +805,45 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .sp-name { animation: none; }
   .sp-brand { animation-duration: 1.4s; }
+}
+
+/* Ghost energy: three segments — near misses toward the next charge */
+.ghost-energy {
+  display: flex;
+  gap: 4px;
+}
+.ghost-energy i {
+  display: block;
+  width: 14px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: rgba(255, 255, 255, 0.16);
+  transition: background 0.15s ease;
+}
+.ghost-energy i.on {
+  background: var(--ice);
+}
+#hud-ghost-wrap.fx-energy .ghost-energy i.on:last-of-type,
+#hud-ghost-wrap.fx-energy .ghost-energy i.on {
+  animation: pip-in 0.35s ease-out;
+}
+@keyframes pip-in {
+  0% { transform: scaleX(0.4); filter: brightness(1.8); }
+  100% { transform: none; filter: none; }
+}
+/* +1 stored: the button blooms once */
+#hud-ghost-wrap.fx-charge .ghost-btn {
+  animation: ghost-bloom 0.7s ease-out;
+}
+@keyframes ghost-bloom {
+  0% { box-shadow: inset 0 0 0 1px rgba(111, 227, 255, 0.9), 0 0 0 0 rgba(111, 227, 255, 0.6); transform: scale(1.08); }
+  100% { box-shadow: inset 0 0 0 1px rgba(111, 227, 255, 0.18), 0 0 0 14px rgba(111, 227, 255, 0); transform: none; }
+}
+/* Cycle completed with storage full: a quiet grey flash of the meter */
+#hud-ghost-wrap.fx-full .ghost-energy i {
+  animation: pip-full 0.6s ease-out;
+}
+@keyframes pip-full {
+  0% { background: var(--silver); }
+  100% { background: rgba(255, 255, 255, 0.16); }
 }

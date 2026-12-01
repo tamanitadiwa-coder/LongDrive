@@ -46,12 +46,15 @@ export function createGame(assets) {
     seed: 1,
     showHitboxes: false,
     trafficEnabled: true, // debug/testing switch
-    hooks: { nearMiss: null, crash: null, over: null, phase: null },
+    hooks: { nearMiss: null, crash: null, over: null, ghost: null },
     result: null,
-    // PHASE ability state (see CONFIG.phase)
-    phase: {
-      capacity: 1,   // charges per run (unlocked through career progression)
-      charges: 1,    // charges left this run
+    // GHOST ability state (see CONFIG.ghost)
+    ghost: {
+      capacity: 1,   // storage: max charges held (unlocked through career progression)
+      charges: 0,    // charges held now — every run starts with none
+      energy: 0,     // near-miss energy 0..2 (the 3rd completes a cycle)
+      earned: 0,     // charges earned this run
+      wasted: 0,     // cycles completed while storage was full (no charge stored)
       active: false,
       left: 0,       // seconds of immunity left
       grace: 0,      // seconds spent ghosted past the end while still inside a car
@@ -61,7 +64,7 @@ export function createGame(assets) {
       endBurst: 0,
     },
   };
-  const phcfg = CONFIG.phase;
+  const ghcfg = CONFIG.ghost;
   const latHist = new Float32Array(10); // recent lateral positions for the ghost trail
   let histTick = 0;
 
@@ -92,11 +95,13 @@ export function createGame(assets) {
     g.crashT = 0;
     g.flash = g.shake = g.nearFlash = 0;
     g.result = null;
-    const ph = g.phase;
-    ph.charges = ph.capacity;
-    ph.active = false;
-    ph.left = ph.grace = ph.relock = ph.burst = ph.endBurst = 0;
-    ph.used = 0;
+    const gh = g.ghost;
+    gh.charges = 0; // never replenished automatically: charges are earned in the run
+    gh.energy = 0;
+    gh.earned = gh.wasted = 0;
+    gh.active = false;
+    gh.left = gh.grace = gh.relock = gh.burst = gh.endBurst = 0;
+    gh.used = 0;
     latHist.fill(0);
     player.reset();
     scoring.reset();
@@ -122,25 +127,48 @@ export function createGame(assets) {
     g.runStamp = Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e9).toString(36);
   };
 
-  // ---------- PHASE ----------
-  /** Charges per run, from progression. Never above the hard cap. */
-  g.setPhaseCapacity = (n) => {
-    const cap = Math.max(1, Math.min(phcfg.maxCapacity, Math.floor(n) || 1));
-    g.phase.capacity = cap;
-    if (g.mode !== 'run') g.phase.charges = cap;
+  // ---------- GHOST ----------
+  /** Storage capacity from progression (1..maxCapacity). Never grants charges. */
+  g.setGhostCapacity = (n) => {
+    const cap = Math.max(1, Math.min(ghcfg.maxCapacity, Math.floor(n) || 1));
+    g.ghost.capacity = cap;
+    if (g.ghost.charges > cap) g.ghost.charges = cap;
   };
 
-  /** Returns true if Phase started. Only during an active run, never stacked. */
-  g.activatePhase = () => {
-    const ph = g.phase;
-    if (g.mode !== 'run' || ph.active || ph.charges <= 0 || ph.relock > 0) return false;
-    ph.charges -= 1;
-    ph.used += 1;
-    ph.active = true;
-    ph.left = phcfg.durationSec;
-    ph.grace = 0;
-    ph.burst = 1;
-    if (g.hooks.phase) g.hooks.phase('start');
+  /**
+   * One unique near miss = one energy segment. The third completes the
+   * cycle: exactly one charge is stored if there is room, and the meter
+   * resets to 0 either way (full storage → nothing stored, no overflow).
+   */
+  function addGhostEnergy() {
+    const gh = g.ghost;
+    gh.energy += 1;
+    let evt = 'energy';
+    if (gh.energy >= ghcfg.energyPerCharge) {
+      gh.energy = 0;
+      if (gh.charges < gh.capacity) {
+        gh.charges += 1;
+        gh.earned += 1;
+        evt = 'charge';
+      } else {
+        gh.wasted += 1;
+        evt = 'full';
+      }
+    }
+    if (g.hooks.ghost) g.hooks.ghost(evt);
+  }
+
+  /** Returns true if Ghost started. Only during an active run, never stacked. */
+  g.activateGhost = () => {
+    const gh = g.ghost;
+    if (g.mode !== 'run' || gh.active || gh.charges <= 0 || gh.relock > 0) return false;
+    gh.charges -= 1;
+    gh.used += 1;
+    gh.active = true;
+    gh.left = ghcfg.durationSec;
+    gh.grace = 0;
+    gh.burst = 1;
+    if (g.hooks.ghost) g.hooks.ghost('start');
     return true;
   };
 
@@ -153,22 +181,22 @@ export function createGame(assets) {
     return false;
   }
 
-  function updatePhase(dt) {
-    const ph = g.phase;
-    if (ph.relock > 0) ph.relock = Math.max(0, ph.relock - dt);
-    if (!ph.active) return;
-    ph.left -= dt;
-    if (ph.left > 0) return;
-    ph.left = 0;
+  function updateGhost(dt) {
+    const gh = g.ghost;
+    if (gh.relock > 0) gh.relock = Math.max(0, gh.relock - dt);
+    if (!gh.active) return;
+    gh.left -= dt;
+    if (gh.left > 0) return;
+    gh.left = 0;
     // Never end inside a car: stay ghosted until clear, but only briefly.
-    if (insideAnyCar() && ph.grace < phcfg.maxGraceSec) {
-      ph.grace += dt;
+    if (insideAnyCar() && gh.grace < ghcfg.maxGraceSec) {
+      gh.grace += dt;
       return;
     }
-    ph.active = false;
-    ph.relock = phcfg.relockSec;
-    ph.endBurst = 1;
-    if (g.hooks.phase) g.hooks.phase('end');
+    gh.active = false;
+    gh.relock = ghcfg.relockSec;
+    gh.endBurst = 1;
+    if (g.hooks.ghost) g.hooks.ghost('end');
   }
 
   // ---------- Simulation ----------
@@ -178,8 +206,8 @@ export function createGame(assets) {
     if (g.flash > 0) g.flash = Math.max(0, g.flash - dt * 3.2);
     if (g.shake > 0) g.shake = Math.max(0, g.shake - dt * 2.4);
     if (g.nearFlash > 0) g.nearFlash = Math.max(0, g.nearFlash - dt * 3.5);
-    if (g.phase.burst > 0) g.phase.burst = Math.max(0, g.phase.burst - dt * 2.6);
-    if (g.phase.endBurst > 0) g.phase.endBurst = Math.max(0, g.phase.endBurst - dt * 3.2);
+    if (g.ghost.burst > 0) g.ghost.burst = Math.max(0, g.ghost.burst - dt * 2.6);
+    if (g.ghost.endBurst > 0) g.ghost.endBurst = Math.max(0, g.ghost.endBurst - dt * 3.2);
 
     if (g.mode === 'over') {
       player.prevLat = player.lat;
@@ -217,7 +245,7 @@ export function createGame(assets) {
     }
     if (g.mode !== 'run') return;
     scoring.update(dt, metres);
-    updatePhase(dt);
+    updateGhost(dt);
     checkTraffic();
   };
 
@@ -229,10 +257,10 @@ export function createGame(assets) {
       const c = cars[i];
       const d = c.z - g.dist;
       const dLat = Math.abs(c.lat - player.lat);
-      // Collision (forgiving boxes) — ignored while phased
+      // Collision (forgiving boxes) — ignored while ghosted
       if (dLat < (c.w * HIT_W + pw * HIT_W) / 2 && Math.abs(d) < (c.len * HIT_L + pl * HIT_L) / 2) {
-        if (g.phase.active) {
-          c.phased = true; // passed through it: no near-miss reward for this car
+        if (g.ghost.active) {
+          c.ghosted = true; // passed through it: no near-miss reward for this car
         } else {
           crash(c);
           return;
@@ -247,14 +275,20 @@ export function createGame(assets) {
       }
       // Close pass: alongside with very little space between the cars
       if (Math.abs(d) < (c.len + pl) / 2 && dLat - (c.w + pw) / 2 < sc.closePassGap) c.close = true;
-      // Passed safely
+      // Passed safely — each car can reward at most once (passed flag)
       if (!c.passed && d + c.len / 2 < -pl / 2) {
         c.passed = true;
-        if ((c.threat || c.close) && !c.phased) {
-          const pts = scoring.nearMiss();
-          g.nearFlash = 1;
-          g.nearSide = c.lat < player.lat ? -1 : 1;
-          if (g.hooks.nearMiss) g.hooks.nearMiss(pts, scoring.combo, c.lat);
+        if ((c.threat || c.close) && !c.ghosted) {
+          if (g.ghost.active && !ghcfg.nearMissDuringGhost) {
+            // Risk-free while immune: not a successful near miss (no points, no energy).
+            c.ghosted = true;
+          } else {
+            const pts = scoring.nearMiss();
+            g.nearFlash = 1;
+            g.nearSide = c.lat < player.lat ? -1 : 1;
+            if (g.hooks.nearMiss) g.hooks.nearMiss(pts, scoring.combo, c.lat);
+            addGhostEnergy();
+          }
         }
       }
     }
@@ -273,7 +307,8 @@ export function createGame(assets) {
       nearMisses: scoring.nearMisses,
       bestCombo: scoring.bestCombo,
       time: g.runTime,
-      phasesUsed: g.phase.used,
+      ghostsUsed: g.ghost.used,
+      ghostsEarned: g.ghost.earned,
     };
     g.result.runId = g.runStamp;
     if (g.hooks.crash) g.hooks.crash(g.result);
@@ -363,7 +398,7 @@ export function createGame(assets) {
       if (d > dTop) continue;
       drawShadow(ctx, assets.vehicles[c.type], c.lat, d);
     }
-    drawShadow(ctx, assets.vehicles.player, pLat, 0, g.phase.active ? 0.3 : 1);
+    drawShadow(ctx, assets.vehicles.player, pLat, 0, g.ghost.active ? 0.3 : 1);
     ctx.globalAlpha = 1;
 
     // Vehicles far → near, player at its depth
@@ -412,8 +447,8 @@ export function createGame(assets) {
       }
       ctx.globalAlpha = 1;
     }
-    const ph = g.phase;
-    if (ph.active) {
+    const gh = g.ghost;
+    if (gh.active) {
       // Ghost trail: fading copies stream back from the car
       for (let k = 1; k <= 3; k++) {
         ctx.globalAlpha = 0.18 / k;
@@ -425,7 +460,7 @@ export function createGame(assets) {
       drawVehicle(ctx, rec.glowRec, rec.glow, lat, 0, tilt);
       ctx.globalCompositeOperation = 'source-over';
       // Semi-transparent body; flickers near the end so it never surprises
-      const warning = ph.grace > 0 || ph.left < phcfg.warnSec;
+      const warning = gh.grace > 0 || gh.left < ghcfg.warnSec;
       ctx.globalAlpha = warning && Math.floor(g.time * 14) % 2 === 0 ? 0.85 : 0.55;
       drawVehicle(ctx, rec, rec.sprites.white, lat, 0, tilt);
       ctx.globalAlpha = 1;
@@ -433,9 +468,9 @@ export function createGame(assets) {
       drawVehicle(ctx, rec, rec.sprites.white, lat, 0, tilt);
     }
     // Start / end pulses: an expanding ice-blue ring around the car
-    if (ph.burst > 0 || ph.endBurst > 0) {
-      const start = ph.burst > 0;
-      const b = start ? ph.burst : ph.endBurst;
+    if (gh.burst > 0 || gh.endBurst > 0) {
+      const start = gh.burst > 0;
+      const b = start ? gh.burst : gh.endBurst;
       const grow = 1 - b;
       const rx = (P.w / 2 + 0.5 + grow * (start ? 2.6 : 1.4)) * view.pxPerM;
       const ry = rx * 1.75 * ((view.Yp - view.Yh) / (view.K * view.pxPerM));

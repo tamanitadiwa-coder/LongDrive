@@ -74,7 +74,7 @@ export function createDebug({ stage, loop, renderer, state, input, storage, getG
         `cars ${g.traffic.cars.length}  spawned ${g.traffic.stats.spawned}  unfair-rejected ${g.traffic.stats.rejectedUnfair}`,
         `zone ${g.env.zoneAt(g.dist)}  scenery ${g.env.objectCount}  seed ${g.seed}`,
         `lane ${g.player.lane}  input latency ${g.player.lastLatency.toFixed(1)}ms`,
-        `phase ${g.phase.charges}/${g.phase.capacity}  ${g.phase.active ? 'ACTIVE ' + g.phase.left.toFixed(2) + 's' + (g.phase.grace > 0 ? ' +grace' : '') : 'off'}  used ${g.phase.used}  career ${d.career.score}`,
+        `ghost ${g.ghost.charges}/${g.ghost.capacity}  energy ${g.ghost.energy}/3  ${g.ghost.active ? 'ACTIVE ' + g.ghost.left.toFixed(2) + 's' + (g.ghost.grace > 0 ? ' +grace' : '') : 'off'}  earned ${g.ghost.earned} used ${g.ghost.used} full ${g.ghost.wasted}  career ${d.career.score}`,
       );
     }
     lines.push(

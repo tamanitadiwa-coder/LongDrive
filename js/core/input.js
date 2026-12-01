@@ -22,7 +22,8 @@ export const INTENT = Object.freeze({
   RIGHT: 'right',
   CONFIRM: 'confirm',
   PAUSE: 'pause',
-  PHASE: 'phase',
+  GHOST: 'ghost',
+  PHASE: 'ghost', // legacy name used by gamepad.js (L1) — same action
 });
 
 const KEYMAP = Object.freeze({
@@ -34,8 +35,8 @@ const KEYMAP = Object.freeze({
   Enter: INTENT.CONFIRM,
   Escape: INTENT.PAUSE,
   KeyP: INTENT.PAUSE,
-  ShiftLeft: INTENT.PHASE,
-  ShiftRight: INTENT.PHASE,
+  ShiftLeft: INTENT.GHOST,
+  ShiftRight: INTENT.GHOST,
 });
 
 // Event timestamps should share performance.now()'s clock; guard against

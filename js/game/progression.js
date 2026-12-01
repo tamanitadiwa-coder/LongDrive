@@ -1,8 +1,8 @@
-// LongDrive — PHASE progression.
+// LongDrive — GHOST progression.
 //
-// Phase capacity (charges per run) is earned permanently through CAREER
+// Ghost capacity (charges per run) is earned permanently through CAREER
 // score: the total of every finished run, never a single run. The
-// milestones live in CONFIG.phase.unlocks; nothing else hard-codes them.
+// milestones live in CONFIG.ghost.unlocks; nothing else hard-codes them.
 
 /** Charges unlocked for a given career score (never above maxCapacity). */
 export function capacityFor(careerScore, unlocks, maxCapacity) {

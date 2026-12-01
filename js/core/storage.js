@@ -10,7 +10,7 @@
 //    never every frame.
 //  • A backup copy is written alongside the main save. If the main copy is
 //    ever missing or corrupt, the backup restores it; values that can only
-//    grow (best score, career score, unlocked Phase capacity) take the
+//    grow (best score, career score, unlocked Ghost capacity) take the
 //    higher of the two, so progress can't silently go backwards.
 //  • Each run is recorded at most once (by its run id), so reloads or a
 //    repeated callback can never add the same score twice.
@@ -29,7 +29,7 @@ function defaults(schemaVersion) {
     },
     career: {
       score: 0,          // total score across all finished runs
-      phaseCapacity: 1,  // permanently unlocked Phase charges per run
+      ghostCapacity: 1,  // permanently unlocked Ghost STORAGE (max charges held)
       lastRunId: '',     // id of the last recorded run (duplicate guard)
     },
   };
@@ -39,6 +39,10 @@ function parseSave(raw, schemaVersion) {
   if (!raw) return null;
   let saved = JSON.parse(raw); // throws on corrupt JSON
   if (!isPlainObject(saved)) throw new Error('save is not an object');
+  // v0.2.3 called the ability "Phase": carry its unlocked storage over.
+  if (isPlainObject(saved.career) && typeof saved.career.phaseCapacity === 'number' && !('ghostCapacity' in saved.career)) {
+    saved.career.ghostCapacity = saved.career.phaseCapacity;
+  }
   if (saved.version !== schemaVersion) saved = migrate(saved, saved.version);
   const data = mergeInto(defaults(schemaVersion), saved);
   data.version = schemaVersion;
@@ -78,7 +82,16 @@ function probe() {
   }
 }
 
-export function createStorage({ key, schemaVersion }) {
+// Clamp values that come from disk (tampering, old versions, bugs).
+function validate(data, maxGhostCapacity) {
+  const c = data.career;
+  c.ghostCapacity = Math.max(1, Math.min(maxGhostCapacity, Math.floor(c.ghostCapacity) || 1));
+  c.score = Math.max(0, Math.floor(c.score) || 0);
+  data.best = Math.max(0, Math.floor(data.best) || 0);
+  return data;
+}
+
+export function createStorage({ key, schemaVersion, maxGhostCapacity = 3 }) {
   const available = probe();
   let data = defaults(schemaVersion);
   let loadError = null;
@@ -107,7 +120,7 @@ export function createStorage({ key, schemaVersion }) {
           data.career.score = backup.career.score;
           data.career.lastRunId = backup.career.lastRunId;
         }
-        data.career.phaseCapacity = Math.max(data.career.phaseCapacity, backup.career.phaseCapacity);
+        data.career.ghostCapacity = Math.max(data.career.ghostCapacity, backup.career.ghostCapacity);
         data.stats.runs = Math.max(data.stats.runs, backup.stats.runs);
       }
     } else if (backup) {
@@ -115,6 +128,7 @@ export function createStorage({ key, schemaVersion }) {
       restoredFromBackup = true;
     }
     // corrupt/missing both → defaults (never crash)
+    validate(data, maxGhostCapacity);
   }
 
   function save() {
@@ -165,11 +179,11 @@ export function createStorage({ key, schemaVersion }) {
       return { isBest, duplicate: false };
     },
 
-    /** Raises the unlocked Phase capacity (never lowers it). Returns true if it changed. */
-    raisePhaseCapacity(n, max) {
-      const next = Math.min(max, Math.max(data.career.phaseCapacity, Math.floor(n)));
-      if (next === data.career.phaseCapacity) return false;
-      data.career.phaseCapacity = next;
+    /** Raises the unlocked Ghost capacity (never lowers it). Returns true if it changed. */
+    raiseGhostCapacity(n, max) {
+      const next = Math.min(max, Math.max(data.career.ghostCapacity, Math.floor(n)));
+      if (next === data.career.ghostCapacity) return false;
+      data.career.ghostCapacity = next;
       save();
       return true;
     },

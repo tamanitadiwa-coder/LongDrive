@@ -23,7 +23,7 @@ const canvas = document.getElementById('view');
 const renderer = createRenderer(canvas, CONFIG.render);
 const state = createStateMachine(STATES.BOOT);
 const input = createInput(stage, CONFIG.input);
-const storage = createStorage(CONFIG.storage);
+const storage = createStorage({ ...CONFIG.storage, maxGhostCapacity: CONFIG.ghost.maxCapacity });
 const params = new URLSearchParams(location.search);
 
 let game = null; // created once the art is ready
@@ -37,25 +37,25 @@ const hud = createHud(document.getElementById('ui'), {
   onPause: () => { if (state.is(STATES.PLAYING) && game.mode === 'run') state.go(STATES.PAUSED); },
   onResume: () => { if (state.is(STATES.PAUSED)) state.go(STATES.PLAYING); },
   onRestart: () => restart(),
-  onPhase: () => tryPhase(),
+  onGhost: () => tryGhost(),
 });
 
-// ---------- PHASE + progression ----------
+// ---------- GHOST + progression ----------
 
-const PH = CONFIG.phase;
+const PH = CONFIG.ghost;
 const fmtN = (n) => Math.floor(n).toLocaleString('en-US');
 
-function tryPhase() {
+function tryGhost() {
   // Only during an active run: never while paused, crashed or on a menu.
-  if (game && state.is(STATES.PLAYING) && game.mode === 'run') game.activatePhase();
+  if (game && state.is(STATES.PLAYING) && game.mode === 'run') game.activateGhost();
 }
 
 /** Unlocked capacity from the save (never lower than the career milestones). */
 function syncCapacity() {
   const fromCareer = capacityFor(storage.data.career.score, PH.unlocks, PH.maxCapacity);
-  storage.raisePhaseCapacity(fromCareer, PH.maxCapacity);
-  const cap = Math.min(PH.maxCapacity, storage.data.career.phaseCapacity);
-  if (game) game.setPhaseCapacity(cap);
+  storage.raiseGhostCapacity(fromCareer, PH.maxCapacity);
+  const cap = Math.min(PH.maxCapacity, storage.data.career.ghostCapacity);
+  if (game) game.setGhostCapacity(cap);
   return cap;
 }
 
@@ -63,8 +63,8 @@ function careerLine(cap) {
   const next = nextUnlock(cap, PH.unlocks, PH.maxCapacity);
   const total = storage.data.career.score;
   return next
-    ? `CAREER ${fmtN(total)} · PHASE ${next.charges} AT ${fmtN(next.careerScore)}`
-    : `CAREER ${fmtN(total)} · PHASE ${cap}/${cap} MAX`;
+    ? `CAREER ${fmtN(total)} · GHOST STORAGE ${next.charges} AT ${fmtN(next.careerScore)}`
+    : `CAREER ${fmtN(total)} · GHOST STORAGE ${cap} · MAX`;
 }
 hud.setState(STATES.BOOT);
 
@@ -128,8 +128,8 @@ if (splash) {
 
 function handleAction(a) {
   if (!game || splashOpen) return; // nothing starts behind the opening
-  if (a.type === INTENT.PHASE) {
-    tryPhase();
+  if (a.type === INTENT.GHOST) {
+    tryGhost();
     return;
   }
   switch (state.current) {
@@ -166,7 +166,7 @@ state.onChange((next, prev) => {
 
 function onGameOver(result) {
   const prevBest = storage.data.best;
-  const prevCap = storage.data.career.phaseCapacity;
+  const prevCap = storage.data.career.ghostCapacity;
   const rec = storage.recordRun(result.score, result); // once per run id
   const cap = syncCapacity();
   const unlocked = !rec.duplicate && cap > prevCap;
@@ -194,8 +194,8 @@ function render(alpha) {
     return;
   }
   game.render(renderer.ctx, state.is(STATES.PAUSED) ? 1 : alpha);
-  const ph = game.phase;
-  hud.setPhase(ph.charges, ph.capacity, ph.active, ph.active ? Math.max(0, ph.left) / PH.durationSec : 0, ph.relock > 0);
+  const ph = game.ghost;
+  hud.setGhost(ph.charges, ph.capacity, ph.energy, ph.active, ph.active ? Math.max(0, ph.left) / PH.durationSec : 0, ph.relock > 0);
   const s = game.scoring;
   hud.update(performance.now(), state.is(STATES.READY) ? 0 : s.score, storage.data.best, s.combo, game.runTime, state.is(STATES.PLAYING));
   if (debug) debug.render(alpha);
@@ -311,11 +311,16 @@ async function boot() {
     game = createGame(assets);
     game.showHitboxes = !!debug && params.get('hitbox') === '1';
     game.hooks.over = onGameOver;
-    game.hooks.phase = (what) => {
-      if (what !== 'start') return;
+    game.hooks.ghost = (what) => {
       const v = game.view;
-      hud.popup(0, v.x(game.player.lat, 0), v.Yp - v.H * 0.13, 'PHASE');
+      const x = v.x(game.player.lat, 0);
+      const y = v.Yp - v.H * 0.13;
+      if (what === 'start') hud.popup(0, x, y, 'GHOST');
+      else if (what === 'charge') hud.popup(0, x, y, '+1 GHOST');
+      else if (what === 'full') hud.popup(0, x, y, 'GHOST FULL');
+      if (what === 'energy' || what === 'charge' || what === 'full') hud.ghostEvent(what);
     };
+
     hud.setCareer(careerLine(syncCapacity()));
     game.hooks.nearMiss = (points, combo, lat) => {
       const v = game.view;

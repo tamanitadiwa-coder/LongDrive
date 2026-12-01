@@ -141,7 +141,7 @@ export async function loadAssets({ version, pxPerMetre }) {
     v.contact = v.shadow;
     v.shadow = makeVehicleShadow(v.sprites[v.colors[0]], v.wM, v.lM);
   }
-  // PHASE aura: a soft ice-blue halo made from the player car's silhouette.
+  // GHOST aura: a soft ice-blue halo made from the player car's silhouette.
   {
     const pv = vehicles.player;
     const glow = makeVehicleShadow(pv.sprites.white, pv.wM, pv.lM, '#6fe3ff', 1.1);
