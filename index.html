@@ -25,35 +25,35 @@
        sw.js. Versioned addresses stop the browser mixing a new page with
        old cached code (GitHub Pages lets browsers reuse files for 10 min). -->
   <link rel="preload" href="assets/fonts/saira-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/main.css?v=0.3.1">
+  <link rel="stylesheet" href="css/main.css?v=0.3.2">
 
   <!-- Every game module is loaded through this map, so each release uses
        fresh addresses for all its code files. -->
   <script type="importmap">
   {
     "imports": {
-      "./js/main.js": "./js/main.js?v=0.3.1",
-      "./js/config.js": "./js/config.js?v=0.3.1",
-      "./js/core/loop.js": "./js/core/loop.js?v=0.3.1",
-      "./js/core/renderer.js": "./js/core/renderer.js?v=0.3.1",
-      "./js/core/state.js": "./js/core/state.js?v=0.3.1",
-      "./js/core/input.js": "./js/core/input.js?v=0.3.1",
-      "./js/core/storage.js": "./js/core/storage.js?v=0.3.1",
-      "./js/core/debug.js": "./js/core/debug.js?v=0.3.1",
-      "./js/core/gamepad.js": "./js/core/gamepad.js?v=0.3.1",
-      "./js/core/audio.js": "./js/core/audio.js?v=0.3.1",
-      "./js/game/rng.js": "./js/game/rng.js?v=0.3.1",
-      "./js/game/view.js": "./js/game/view.js?v=0.3.1",
-      "./js/game/assets.js": "./js/game/assets.js?v=0.3.1",
-      "./js/game/road.js": "./js/game/road.js?v=0.3.1",
-      "./js/game/environment.js": "./js/game/environment.js?v=0.3.1",
-      "./js/game/fairness.js": "./js/game/fairness.js?v=0.3.1",
-      "./js/game/traffic.js": "./js/game/traffic.js?v=0.3.1",
-      "./js/game/player.js": "./js/game/player.js?v=0.3.1",
-      "./js/game/scoring.js": "./js/game/scoring.js?v=0.3.1",
-      "./js/game/progression.js": "./js/game/progression.js?v=0.3.1",
-      "./js/game/game.js": "./js/game/game.js?v=0.3.1",
-      "./js/ui/hud.js": "./js/ui/hud.js?v=0.3.1"
+      "./js/main.js": "./js/main.js?v=0.3.2",
+      "./js/config.js": "./js/config.js?v=0.3.2",
+      "./js/core/loop.js": "./js/core/loop.js?v=0.3.2",
+      "./js/core/renderer.js": "./js/core/renderer.js?v=0.3.2",
+      "./js/core/state.js": "./js/core/state.js?v=0.3.2",
+      "./js/core/input.js": "./js/core/input.js?v=0.3.2",
+      "./js/core/storage.js": "./js/core/storage.js?v=0.3.2",
+      "./js/core/debug.js": "./js/core/debug.js?v=0.3.2",
+      "./js/core/gamepad.js": "./js/core/gamepad.js?v=0.3.2",
+      "./js/core/audio.js": "./js/core/audio.js?v=0.3.2",
+      "./js/game/rng.js": "./js/game/rng.js?v=0.3.2",
+      "./js/game/view.js": "./js/game/view.js?v=0.3.2",
+      "./js/game/assets.js": "./js/game/assets.js?v=0.3.2",
+      "./js/game/road.js": "./js/game/road.js?v=0.3.2",
+      "./js/game/environment.js": "./js/game/environment.js?v=0.3.2",
+      "./js/game/fairness.js": "./js/game/fairness.js?v=0.3.2",
+      "./js/game/traffic.js": "./js/game/traffic.js?v=0.3.2",
+      "./js/game/player.js": "./js/game/player.js?v=0.3.2",
+      "./js/game/scoring.js": "./js/game/scoring.js?v=0.3.2",
+      "./js/game/progression.js": "./js/game/progression.js?v=0.3.2",
+      "./js/game/game.js": "./js/game/game.js?v=0.3.2",
+      "./js/ui/hud.js": "./js/ui/hud.js?v=0.3.2"
     }
   }
   </script>
@@ -136,7 +136,7 @@
   <!-- Loader: starts the game and reports exactly why if it cannot. -->
   <script>
     (function () {
-      var expected = '0.3.1';
+      var expected = '0.3.2';
       var show = window.__LONGDRIVE_SHOW__;
       var timer = setTimeout(function () {
         if (!window.__LONGDRIVE_BOOTED__) show('The game is taking too long to start. Check your connection and reload.');

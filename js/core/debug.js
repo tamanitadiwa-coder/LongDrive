@@ -51,7 +51,7 @@ export function createDebug({ stage, loop, renderer, state, input, storage, getG
     const p = pad.info;
     if (!p.connected) return 'controller: none (press a button to wake it)';
     const name = p.id.length > 26 ? p.id.slice(0, 26) + '…' : p.id;
-    return `pad ${name} [${p.mapping}]\n    lx ${p.lx.toFixed(2)} ly ${p.ly.toFixed(2)}  held ${p.held || '—'}  last ${p.last}  sent ${p.sent}`;
+    return `pad ${name} [${p.mapping}]${p.count > 1 ? ' (' + p.count + ' pads)' : ''}\n    lx ${p.lx.toFixed(2)} ly ${p.ly.toFixed(2)}  held ${p.held || '—'}  last ${p.last}  sent ${p.sent}`;
   }
 
   function refresh() {

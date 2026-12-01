@@ -23,6 +23,12 @@ export const INTENT = Object.freeze({
   CONFIRM: 'confirm',
   PAUSE: 'pause',
   GHOST: 'ghost',
+  // Menu navigation (game controllers): move the highlight / adjust sliders, go back.
+  NAV_UP: 'navUp',
+  NAV_DOWN: 'navDown',
+  NAV_LEFT: 'navLeft',
+  NAV_RIGHT: 'navRight',
+  BACK: 'back',
 });
 
 const KEYMAP = Object.freeze({

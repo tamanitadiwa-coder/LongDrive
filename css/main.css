@@ -1016,3 +1016,13 @@ body {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* Controller highlight on menus (Stage 2.4) */
+.pad-focus {
+  outline: 2px solid var(--lime);
+  outline-offset: 3px;
+}
+input[type='range'].pad-focus {
+  outline-offset: 1px;
+  border-radius: 4px;
+}

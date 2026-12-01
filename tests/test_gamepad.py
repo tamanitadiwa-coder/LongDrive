@@ -1,6 +1,7 @@
-# SIMULATED controller tests: a fake standard-mapping gamepad replaces
-# navigator.getGamepads(). This exercises LongDrive's controller logic,
-# not a physical DualShock 4 or Safari's Gamepad implementation.
+# SIMULATED controller tests: fake gamepads replace navigator.getGamepads().
+# This exercises LongDrive's controller logic (standard + non-standard
+# mappings, several pads) — not a physical DualShock 4 / DualSense / Xbox
+# pad, nor Safari's or Firefox's own Gamepad implementations.
 import asyncio, sys
 from playwright.async_api import async_playwright
 import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,8 +16,16 @@ FAKE = """(() => {
   const mk = () => ({ pressed: false, value: 0, touched: false });
   window.__pad = { id: 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)', index: 0, connected: true,
                    mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, mk), timestamp: 0 };
-  window.__padOn = false;
-  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [window.__padOn ? window.__pad : null, null, null, null] });
+  // Connecting / disconnecting fires the same window events a browser fires.
+  let on = false;
+  Object.defineProperty(window, '__padOn', { configurable: true, get: () => on, set: (v) => {
+    on = v; setTimeout(() => window.dispatchEvent(new Event(v ? 'gamepadconnected' : 'gamepaddisconnected')), 0); } });
+  const others = [null, null, null];
+  window.__others = new Proxy(others, { set(t, k, v) { t[k] = v; setTimeout(() => window.dispatchEvent(new Event(v ? 'gamepadconnected' : 'gamepaddisconnected')), 0); return true; } });
+  window.__mkPad = (id, mapping, nb, na, index) => ({ id, index, connected: true, mapping, axes: Array(na).fill(0),
+    buttons: Array.from({ length: nb }, mk), timestamp: 0 });
+  window.__getCalls = 0;
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => { window.__getCalls++; return [on ? window.__pad : null, ...others]; } });
   window.__set = (i, on) => { __pad.buttons[i].pressed = on; __pad.buttons[i].value = on ? 1 : 0; __pad.timestamp++; };
   window.__stick = (x) => { __pad.axes[0] = x; __pad.timestamp++; };
 })()"""
@@ -44,8 +53,8 @@ async def main():
 
         # --- connect while ✕ is already held: absorbed, does NOT start
         await ev('__set(0, true); __padOn = true'); await w(200)
-        check('connect: detected, toast + glyph shown', await ev("LongDrive.pad.info.connected && document.getElementById('hud-toast').textContent === 'Controller connected' && document.getElementById('hud-pad').classList.contains('on')"))
-        check('connect: prompts switch to controller wording', await ev("document.getElementById('start-cta').textContent") == 'Tap or press ✕')
+        check('connect: detected, toast (with the Ghost button) + glyph shown', await ev("LongDrive.pad.info.connected && document.getElementById('hud-toast').textContent === 'Controller connected · ✕ / A = Ghost' && document.getElementById('hud-pad').classList.contains('on')"))
+        check('connect: prompts switch to controller wording', await ev("document.getElementById('start-cta').textContent") == 'Tap or press ✕ / A')
         check('connect: a button already held at connection is ignored', await st() == 'ready')
         await ev('__set(0, false)'); await w(80)
 
@@ -123,7 +132,7 @@ async def main():
             if await st() == 'gameOver': break
             await w(50)
         check('crash → game over', await st() == 'gameOver')
-        check('game over shows "Press ✕ to restart"', await ev("getComputedStyle(document.querySelector('#scr-over .pad-hint')).display") == 'block')
+        check('game over shows "Press ✕ / A to restart"', await ev("getComputedStyle(document.querySelector('#scr-over .pad-hint')).display") == 'block')
         await press(CROSS, 40)
         check('✕ pressed immediately after the crash → ignored (anti-mash guard)', await st() == 'gameOver')
         await w(650); await press(CROSS)
@@ -142,26 +151,30 @@ async def main():
         await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await w(150)
         results[-1] = await st() == 'playing'; print(('PASS' if results[-1] else 'FAIL') + '   ↳ (resumed by tap)')
         await ev('__padOn = true'); await w(150)
-        check('reconnect → detected again', await ev("LongDrive.pad.info.connected && document.getElementById('hud-toast').textContent === 'Controller connected'"))
+        check('reconnect → detected again (no page reload)', await ev("LongDrive.pad.info.connected && document.getElementById('hud-toast').textContent.startsWith('Controller connected')"))
         await w(350)  # the debug overlay refreshes 4×/s
         dbg = await ev("document.getElementById('debug').textContent")
         check('debug overlay shows controller name, mapping and live state', 'Wireless Controller' in dbg and '[standard]' in dbg and 'lx' in dbg, dbg.split('\n')[[i for i, l in enumerate(dbg.split('\n')) if 'pad ' in l][0]] if 'pad ' in dbg else '')
 
-        # ---------- Stage 2.1 Phase 3: Ghost on L1, stick direction, disconnect during Ghost ----------
+        # ---------- Stage 2.4: Ghost on ✕ / A, stick direction, disconnect during Ghost ----------
         L1 = 4
         await ev('LongDrive.game.trafficEnabled = false; LongDrive.game.traffic.cars.length = 0')
         gh = lambda: ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.active]')
-        await ev('LongDrive.game.ghost.charges = 0'); await press(L1); await w(80)
-        check('L1 with no Ghost charge → nothing', await gh() == [0, False])
+        await ev('LongDrive.game.ghost.charges = 0'); await press(CROSS); await w(80)
+        check('✕ / A with no Ghost charge → nothing (no pause, no restart either)', await gh() == [0, False] and await st() == 'playing')
         await ev('LongDrive.game.setGhostCapacity(3); LongDrive.game.ghost.charges = 3')  # grant charges (earning is tested in test_ghost.py)
-        await ev(f'__set({L1}, true)'); await w(1200)
-        c = await gh(); await ev(f'__set({L1}, false)'); await w(100)
-        check('L1 held 1.2 s → exactly ONE Ghost activation (one charge)', c == [2, True], str(c))
+        await ev(f'__set({CROSS}, true)'); await w(1200)
+        c = await gh(); await ev(f'__set({CROSS}, false)'); await w(100)
+        check('✕ / A held 1.2 s → exactly ONE Ghost activation (one charge)', c == [2, True], str(c))
+        await press(CROSS); await w(80)
+        check('✕ / A again while Ghost is active → nothing (not stacked)', await gh() == [2, True])
         await w(2300)
         await press(OPTIONS); await w(100)
-        await press(L1); await w(100)
-        check('L1 while paused → nothing', await gh() == [2, False] and await st() == 'paused')
-        await press(OPTIONS); await w(200)
+        await press(CROSS); await w(150)
+        check('✕ / A while paused → resumes the game, never a Ghost', await gh() == [2, False] and await st() == 'playing')
+        await press(L1); await w(80)
+        check('L1 / LB still works as a second Ghost button', await gh() == [1, True])
+        await w(2300)
         # stick: up/down and diagonal drift never change lane
         l0 = await lane()
         for v in [(0, -1), (0, 1), (0.7, 0.7), (-0.7, -0.7), (0.55, -0.9)]:
@@ -171,22 +184,101 @@ async def main():
         await ev(f'__pad.axes[0] = {-0.85 if l0 > 0 else 0.85}; __pad.axes[1] = 0.4'); await w(250)
         await ev('__pad.axes[0] = 0; __pad.axes[1] = 0'); await w(150)
         check('stick mostly sideways (with a little vertical) → one lane', await lane() == (l0 - 1 if l0 > 0 else l0 + 1), f'{l0} → {await lane()}')
-        # disconnect during an active Ghost → pauses; Ghost time frozen; reconnect while L1 held → no activation
-        await press(L1); await w(400)
+        # disconnect during an active Ghost → pauses; Ghost time frozen; reconnect while ✕ held → absorbed
+        await ev('LongDrive.game.ghost.charges = 2')
+        await press(CROSS); await w(400)
         left0 = await ev('LongDrive.game.ghost.left')
         await ev('__padOn = false'); await w(150)
         check('disconnect during Ghost → game pauses', await st() == 'paused' and await ev('LongDrive.game.ghost.active'))
         await w(1000)
         check('while paused the Ghost timer is frozen', abs(await ev('LongDrive.game.ghost.left') - left0) < 0.15, f"{left0:.2f} → {await ev('LongDrive.game.ghost.left'):.2f}")
-        await ev(f'__set({L1}, true); __padOn = true'); await w(200)
-        await press(CROSS); await w(150)
-        await w(2200)
+        await ev(f'__set({CROSS}, true); __padOn = true'); await w(250)
+        check('reconnect while ✕ held → absorbed (still paused)', await st() == 'paused')
+        await ev(f'__set({CROSS}, false)'); await w(80)
+        await press(OPTIONS); await w(2300)
         ch = await ev('LongDrive.game.ghost.charges')
-        await ev(f'__set({L1}, false)'); await w(100)
-        check('reconnect while L1 held → absorbed (no extra Ghost)', ch == 1 and await st() == 'playing', f'charges {ch}, state {await st()}')
-        await press(L1); await w(100)
-        check('after release, L1 works again', await gh() == [0, True])
+        check('OPTIONS resumes; no extra Ghost was used', ch == 1 and await st() == 'playing', f'charges {ch}, state {await st()}')
+        await press(CROSS); await w(100)
+        check('after release, ✕ / A works again', await gh() == [0, True])
         await w(2200)
+
+        # ---------- menus without touching the screen ----------
+        await press(OPTIONS); await w(150)
+        await press(13); await w(80)   # D-pad ↓
+        foc = lambda: ev("(document.querySelector('.pad-focus') || {}).id || (document.querySelector('.pad-focus') || {}).textContent || ''")
+        check('pause: D-pad ↓ highlights Resume', await foc() == 'btn-resume', await foc())
+        await press(13); await w(80)
+        check('pause: D-pad ↓ again → Restart', await foc() == 'btn-restart-pause', await foc())
+        await press(13); await w(80)
+        check('pause: D-pad ↓ again → Sound', await foc() == 'btn-sound-pause', await foc())
+        await press(CROSS); await w(250)
+        check('✕ / A on "Sound" opens the sound panel', await ev("document.getElementById('scr-sound').classList.contains('on')"))
+        await press(13); await w(80)
+        check('sound panel: D-pad moves onto the effects slider', await ev("document.querySelector('.pad-focus') && document.querySelector('.pad-focus').id") == 'snd-sfx')
+        v0 = await ev('LongDrive.audio.settings.sfx')
+        await press(LEFT); await w(120)
+        check('sound panel: D-pad ← lowers the effects volume by 10%', abs(await ev('LongDrive.audio.settings.sfx') - (v0 - 0.1)) < 1e-6, f"{v0} → {await ev('LongDrive.audio.settings.sfx')}")
+        await press(RIGHT); await w(80)
+        await press(1); await w(200)   # ○ / B
+        check('○ / B closes the sound panel (back to pause)', not await ev("document.getElementById('scr-sound').classList.contains('on')") and await st() == 'paused')
+        await press(13); await w(60); await press(13); await w(60)
+        check('pause: highlight Restart', await foc() == 'btn-restart-pause', await foc())
+        await press(CROSS); await w(300)
+        check('✕ / A on Restart → a new run starts (no Ghost used)', await st() == 'playing' and await ev('LongDrive.game.runTime') < 1 and await ev('LongDrive.game.ghost.used') == 0)
+        await ev('LongDrive.game.trafficEnabled = false; LongDrive.game.traffic.cars.length = 0')
+        await press(OPTIONS); await w(120); await press(1); await w(150)
+        check('○ / B on the pause screen resumes', await st() == 'playing')
+
+        # ---------- several controllers: the one used is active ----------
+        await ev("__others[0] = __mkPad('Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 'standard', 17, 4, 1)")
+        await w(150)
+        check('second pad connected: the first stays active', 'Wireless Controller (STANDARD' in await ev('LongDrive.pad.info.id') and await ev('LongDrive.pad.info.count') == 2)
+        await ev('LongDrive.game.ghost.charges = 1')
+        await ev("__others[0].buttons[0].pressed = true; __others[0].buttons[0].value = 1"); await w(120)
+        await ev("__others[0].buttons[0].pressed = false; __others[0].buttons[0].value = 0"); await w(100)
+        check('pressing A on the Xbox pad makes it the active controller (that press is absorbed)', 'Xbox' in await ev('LongDrive.pad.info.id') and await gh() == [1, False])
+        await ev("__others[0].buttons[0].pressed = true; __others[0].buttons[0].value = 1"); await w(100)
+        await ev("__others[0].buttons[0].pressed = false; __others[0].buttons[0].value = 0"); await w(100)
+        check('Xbox A (button 0) → Ghost', await gh() == [0, True])
+        await ev("__others[0].buttons[14].pressed = true; __others[0].buttons[14].value = 1"); await w(100)
+        l1_ = await lane()
+        await ev("__others[0].buttons[14].pressed = false; __others[0].buttons[14].value = 0"); await w(300)
+        await ev("__others[0] = null"); await w(200)
+        check('active (Xbox) pad unplugged while another is connected → pause, hand over to the other pad', await st() == 'paused' and 'Wireless Controller (STANDARD' in await ev('LongDrive.pad.info.id'))
+        await press(OPTIONS); await w(2300)
+
+        # ---------- non-standard pad (no "standard" mapping, D-pad as a hat axis) ----------
+        await ev('__padOn = false'); await w(150); await press(OPTIONS)
+        await ev("__others[1] = __mkPad('054c-09cc-Wireless Controller', '', 14, 10, 2); __others[1].axes[9] = 3.2857"); await w(250)
+        check('non-standard pad detected (mapping reported as non-standard)', await ev('LongDrive.pad.info.mapping') == 'non-standard' and await ev('LongDrive.pad.info.connected'))
+        if await st() == 'paused':
+            await ev("__others[1].buttons[9].pressed = true"); await w(100); await ev("__others[1].buttons[9].pressed = false"); await w(200)
+        await ev('LongDrive.game.trafficEnabled = false; LongDrive.game.traffic.cars.length = 0')
+        lA = await lane()
+        hatv = '0.7143' if lA > 0 else '-0.4286'   # hat: left / right
+        await ev(f"__others[1].axes[9] = {hatv}"); await w(120); await ev("__others[1].axes[9] = 3.2857"); await w(300)
+        check('non-standard: D-pad reported as a hat axis changes lane', await st() == 'playing' and await lane() == (lA - 1 if lA > 0 else lA + 1), f'{lA} → {await lane()} state {await st()}')
+        lB = await lane()
+        await ev("__others[1].axes[0] = " + ('-0.9' if lB > 0 else '0.9')); await w(150); await ev("__others[1].axes[0] = 0"); await w(250)
+        check('non-standard: left stick changes lane', await lane() == (lB - 1 if lB > 0 else lB + 1), f'{lB} → {await lane()}')
+        await ev('LongDrive.game.ghost.charges = 1')
+        await ev("__others[1].buttons[0].pressed = true"); await w(100); await ev("__others[1].buttons[0].pressed = false"); await w(100)
+        check('non-standard: first face button (position 0) → Ghost', await ev('LongDrive.game.ghost.active'))
+        await w(2200)
+        await ev("__others[1] = null"); await w(200)
+        await press(OPTIONS); await w(100)
+        await ev('__padOn = true'); await w(200)
+        if await st() == 'paused':
+            await press(OPTIONS); await w(200)
+
+        # ---------- battery: no pad → the pads list is checked ~1×/s, not 60×/s ----------
+        await ev('__padOn = false'); await w(200)
+        if await st() == 'paused': await page.keyboard.press('Escape')
+        n0 = await ev('__getCalls'); await w(2000); n1 = await ev('__getCalls')
+        check('no controller connected: getGamepads() checked about once a second (battery)', n1 - n0 <= 4, f'{n1 - n0} calls in 2 s')
+        await ev('__padOn = true'); await w(1300)
+        check('…and a controller plugged in later is still found within ~1 s', await ev('LongDrive.pad.info.connected'))
+        if await st() == 'paused': await press(OPTIONS); await w(200)
         await page.screenshot(path=OUT + '/pad-toast.png')
         check('no JavaScript errors', not errors, '; '.join(errors))
 
@@ -202,7 +294,7 @@ async def main():
               not e2 and await p2.evaluate("LongDrive.state.current") == 'playing' and 'not supported' in await p2.evaluate("document.getElementById('debug').textContent"), '; '.join(e2))
         await b.close()
     bad = results.count(False)
-    print(f'\n{len(results) - bad}/{len(results)} passed  (SIMULATED controller — not a physical DualShock 4)')
+    print(f'\n{len(results) - bad}/{len(results)} passed  (SIMULATED controllers — not a physical DualShock 4 / DualSense / Xbox pad)')
     sys.exit(1 if bad else 0)
 
 asyncio.run(main())

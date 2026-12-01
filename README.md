@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.3 (v0.3.1): sound playback fix + sound check, strict near misses, escalating Ghost requirement (on top of Stage 2.2: 3D vehicles, sound, game feel). Automated tests live in [`tests/`](tests/README.md).
+**Status:** Stage 2.4 (v0.3.2): universal controller support, Ghost on ✕ / A (on top of Stage 2.3: sound fix, strict near misses, escalating Ghost requirement). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -43,7 +43,7 @@ GHOST is a skill-earned emergency ability: for 1.8 s the car turns ghostly (ice-
   - **Requirement:** 3 near misses for the first Ghost. After each charge is **used**, the next needs one more: 3, 4, 5, 6 … The meter shows that many segments. Storing charges without using them doesn't raise it, and every run starts again at 3 (`CONFIG.ghost.energyBase`, `energyStepPerUse`).
   - Each car can reward only once. Collisions and driving *through* a car give nothing.
   - Dodges while Ghost is active are risk-free, so they don't count (`CONFIG.ghost.nearMissDuringGhost`).
-- **Activate:** the GHOST button (bottom right), **Shift**, or **L1**.
+- **Activate:** the GHOST button (bottom right), **Shift**, or **✕ / A** on a controller (**L1 / LB** also works).
   - One press uses one charge; holding never repeats.
   - It can't be activated with no charge, while active, paused, crashed or on a menu, or for 0.3 s after it ends.
 - **Ending inside a car:** you stay ghosted until clear, capped at 0.8 s.
@@ -133,20 +133,33 @@ Optional flags:
 
 ## Controls
 
-| Device | Steer | Start / restart / resume | Pause |
-|---|---|---|---|
-| Touch | Swipe left / right (one swipe = one lane) | Tap (start), Restart button (after a crash) | Pause button, or automatic when the app is hidden |
-| Keyboard | ← → or A / D | Space / Enter | Esc / P |
-| Controller (e.g. PS4 DualShock 4) | D-pad ← → or left stick | ✕ (Cross) | OPTIONS |
-| GHOST | Button (bottom right) · Shift · L1 | | |
+| Device | Steer | GHOST | Start / restart / resume | Pause |
+|---|---|---|---|---|
+| Touch | Swipe left / right (one swipe = one lane) | GHOST button (bottom right) | Tap (start), Restart button (after a crash) | Pause button, or automatic when the app is hidden |
+| Keyboard | ← → or A / D | Shift | Space / Enter | Esc / P |
+| Controller (any brand) | D-pad ← → or left stick | **✕ / A** (L1 / LB also works) | ✕ / A on menus | MENU / OPTIONS (resume too) |
 
-**Controller notes**
+**Controllers (Stage 2.4: universal)**
 
-- **What counts as one lane:** one press, or one push of the stick past 60%. The push must be mainly sideways (|x| > 1.15 × |y|), so up/down or diagonal drift never counts. Holding never repeats. The stick must return inside 32% before it counts again, so drift and jitter are ignored.
-- **L1 = GHOST:** one activation per press, only during a run. A button held while the controller (re)connects is ignored.
-- **Disconnecting mid-run** pauses the game.
-- **The controller is optional;** touch always works.
-- **iPhone:** the browser may only see a Bluetooth controller after its first button press. A controller works in Safari; inside a Home Screen app it may not be exposed, depending on the iOS version. The debug overlay (`?debug=1`) shows what the browser reports.
+- **Supported:** any controller the browser exposes through the Gamepad API, including PS4 DualShock 4, PS5 DualSense, Xbox and Bluetooth / third-party pads. Buttons are read by **position**, never by brand:
+  - the bottom face button (PlayStation ✕, Xbox A) is GHOST during a run, and start / restart / press-highlighted on menus;
+  - the menu button (OPTIONS, Menu ☰) is pause / resume;
+  - the right face button (○ / B) means back.
+- **GHOST:** one press uses one charge. Holding never repeats. Nothing happens with no charge, while paused, crashed, on a menu, or in the first 0.6 s after a crash (anti-mash). The press that starts or restarts a run never also triggers Ghost.
+- **Menus without the touchscreen:**
+  - D-pad or stick ↑↓ moves a lime highlight over the buttons of the pause, game-over, start and sound screens;
+  - ✕ / A presses the highlighted button;
+  - ←→ adjusts the volume sliders;
+  - ○ / B goes back (closes the sound panel, resumes from pause).
+- **Steering:** one press, or one push of the stick past 60%, is one lane. The push must be mainly sideways (|x| > 1.15 × |y|), so up/down or diagonal drift never counts. Holding never repeats. The stick must return inside 32% before it counts again. D-pad and stick together still give one lane (140 ms cooldown).
+- **Several controllers:** the one you press last is the active one. Unplugging the active pad pauses the game, then hands over to any pad still connected. Reconnecting needs no reload. A button held while a pad (re)connects is ignored.
+- **Non-standard pads** (the browser reports no "standard" mapping): the same face-button positions are used, and a D-pad reported as a hat axis or as axes 6/7 is decoded. This is best effort, because button layouts vary on such pads.
+- **Battery:** with no controller connected, the game checks for one about once a second instead of 60 times.
+- **iPhone:**
+  - The browser may only see a Bluetooth controller after its first button press.
+  - Controllers work in Safari. Inside a Home Screen app they may not be exposed, depending on the iOS version.
+  - A controller button doesn't count as the tap Safari needs before sound can start, so tap the screen or a key once for sound.
+- **The controller is optional:** touch and keyboard always work. The debug overlay (`?debug=1`) shows what the browser reports.
 
 ## Releasing
 

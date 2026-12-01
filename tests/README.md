@@ -7,7 +7,7 @@ Automated checks for gameplay, Ghost, vehicles, input and offline behaviour.
 | `sim_test.mjs` | Fairness of traffic (40 × 4-min runs), difficulty, lane changes, collisions, strict near misses (genuine vs close vs ordinary vs collision, timing sweep, no duplicates), combos, every Ghost rule incl. the 3-4-5-6 requirement, progression | Node, game code run headless, fixed 60 Hz |
 | `test_longdrive.py` | Loading under `/LongDrive/`, versions, input, pause, storage, offline cache, updates | Chrome |
 | `test_ghost.py` | Ghost earned through real near misses, HUD, activation, storage upgrades, persistence, save migration | Chrome |
-| `test_gamepad.py` | Controller mapping, deadzone, debouncing, disconnect/reconnect, L1 Ghost | Chrome + **simulated** gamepad |
+| `test_gamepad.py` | Universal controller mapping: ✕/A Ghost (hold, no charge, paused, game over), D-pad/stick lanes, deadzone, debouncing, menu navigation without touch, several pads (DualShock-style + Xbox), non-standard mapping (hat D-pad), disconnect/reconnect, battery-friendly polling | Chrome + **simulated** gamepads |
 | `test_vehicles.py` | Every vehicle × paint renders from the 3D sheets: sizes unchanged, hitbox inside the drawn car, lane fit, tail lights, paint, memory | Chrome |
 | `test_audio.py` | Sound: playback audio session, sound-check panel + test buttons (tone reaches the output), diagnostics, nothing before the first tap, unlock, engine follows speed, pass-by/near-miss limits, Ghost sounds, pause/resume/restart/crash, volume/mute/persistence, backgrounding, output level | Chrome Web Audio (not an iPhone speaker) |
 | `test_integration.py` | HUD layout on iPhone sizes, controller + touch together, Ghost in live traffic, heavy-traffic cost | Chrome |

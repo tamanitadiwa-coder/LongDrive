@@ -100,7 +100,7 @@ const pad = createGamepad({
   canSteer: () => !!game && state.is(STATES.PLAYING) && game.mode === 'run',
   onConnect: () => {
     hud.setController(true);
-    hud.toast('Controller connected');
+    hud.toast('Controller connected · ✕ / A = Ghost');
   },
   onDisconnect: () => {
     hud.setController(false);
@@ -160,9 +160,24 @@ if (splash) {
 
 // ---------- Actions → state transitions ----------
 
+const NAV = { [INTENT.NAV_UP]: 'up', [INTENT.NAV_DOWN]: 'down', [INTENT.NAV_LEFT]: 'left', [INTENT.NAV_RIGHT]: 'right' };
+
 function handleAction(a) {
   if (!game || splashOpen) return; // nothing starts behind the opening
-  if (hud.soundOpen) return;       // nor behind the sound settings
+  // Controller on menus: move / press the highlight, ○/B goes back.
+  if (NAV[a.type]) { hud.padNav(NAV[a.type]); return; }
+  if (hud.soundOpen) {
+    // Sound panel: only the controller acts here (touch uses the panel itself).
+    if (a.source !== 'pad') return;
+    if (a.type === INTENT.CONFIRM && hud.padActivate()) return;
+    if (a.type === INTENT.BACK || a.type === INTENT.PAUSE || a.type === INTENT.CONFIRM) hud.openSound(false);
+    return;
+  }
+  if (a.type === INTENT.BACK) {
+    if (state.is(STATES.PAUSED)) state.go(STATES.PLAYING); // ○/B on the pause screen = resume
+    return;
+  }
+  if (a.type === INTENT.CONFIRM && a.source === 'pad' && !state.is(STATES.PLAYING) && hud.padActivate()) return;
   if (a.type === INTENT.GHOST) {
     tryGhost();
     return;

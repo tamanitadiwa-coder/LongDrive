@@ -71,7 +71,7 @@ export function createHud(root, handlers) {
       <button class="btn primary" id="btn-resume" type="button">Resume</button>
       <button class="btn ghost" id="btn-restart-pause" type="button">Restart</button>
       <button class="btn ghost small" id="btn-sound-pause" type="button">Sound</button>
-      <p class="pad-hint">✕ or OPTIONS to resume</p>
+      <p class="pad-hint">✕ / A or MENU to resume · D-pad to choose</p>
       <p class="credit">LongDrive · TAMANY.TECH</p>
     </section>
 
@@ -87,7 +87,7 @@ export function createHud(root, handlers) {
       <p class="unlock" id="over-unlock"></p>
       <p class="career" id="over-career"></p>
       <button class="btn primary" id="btn-restart" type="button">Restart</button>
-      <p class="pad-hint">Press ✕ to restart</p>
+      <p class="pad-hint">Press ✕ / A to restart</p>
     </section>
 
     <section class="screen dim" id="scr-sound" data-ui aria-label="Sound settings">
@@ -142,6 +142,7 @@ export function createHud(root, handlers) {
   let curState = 'boot';
   const openSound = (on) => {
     soundOpen = on;
+    hud.padClear();
     show(el.soundScr, on);
     root.classList.toggle('sound-open', on);
     show(el.sound, !on && (curState === 'ready' || curState === 'gameOver'));
@@ -177,7 +178,7 @@ export function createHud(root, handlers) {
     el,
     ready() {
       isReady = true;
-      el.cta.textContent = padOn ? 'Tap or press ✕' : 'Tap to start';
+      el.cta.textContent = padOn ? 'Tap or press ✕ / A' : 'Tap to start';
       el.cta.classList.add('pulse');
     },
 
@@ -186,8 +187,8 @@ export function createHud(root, handlers) {
       padOn = on;
       root.classList.toggle('has-pad', on);
       show(el.pad, on);
-      el.hintText.textContent = on ? 'SWIPE · D-PAD · STICK' : 'SWIPE LEFT OR RIGHT';
-      if (isReady) el.cta.textContent = on ? 'Tap or press ✕' : 'Tap to start';
+      el.hintText.textContent = on ? 'STEER D-PAD · GHOST ✕ / A' : 'SWIPE LEFT OR RIGHT';
+      if (isReady) el.cta.textContent = on ? 'Tap or press ✕ / A' : 'Tap to start';
     },
 
     toast(text) {
@@ -201,6 +202,7 @@ export function createHud(root, handlers) {
     setState(state) {
       root.dataset.state = state;
       curState = state;
+      hud.padClear();
       if (soundOpen && state === 'playing') openSound(false);
       show(el.sound, !soundOpen && (state === 'ready' || state === 'gameOver'));
       show(el.start, state === 'ready');
@@ -295,6 +297,49 @@ export function createHud(root, handlers) {
     },
 
     get soundOpen() { return soundOpen; },
+
+    // ---- Controller menu navigation: a highlight moves over the buttons
+    // (and sliders) of whatever screen is on top; ✕/A presses it.
+    padFocusables() {
+      const layer = soundOpen ? el.soundScr : root.querySelector('.screen.on:not(#scr-sound)');
+      const list = layer ? [...layer.querySelectorAll('button, input[type=range]')] : [];
+      if (!soundOpen && el.sound.classList.contains('on')) list.push(el.sound);
+      return list.filter((n) => n.offsetParent !== null && getComputedStyle(n).visibility !== 'hidden');
+    },
+    padFocused() {
+      const f = root.querySelector('.pad-focus');
+      return f && hud.padFocusables().includes(f) ? f : null;
+    },
+    padClear() {
+      for (const n of root.querySelectorAll('.pad-focus')) n.classList.remove('pad-focus');
+    },
+    /** dir: 'up' | 'down' | 'left' | 'right'. Returns true if handled. */
+    padNav(dir) {
+      const items = hud.padFocusables();
+      if (!items.length) return false;
+      const cur = hud.padFocused();
+      if (cur && cur.type === 'range' && (dir === 'left' || dir === 'right')) {
+        cur.value = String(Math.max(0, Math.min(100, +cur.value + (dir === 'left' ? -10 : 10))));
+        cur.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      }
+      // ←/→ only move an existing highlight; ↑/↓ start one. (So steering
+      // inputs on the start screen never select anything by accident.)
+      if (!cur && (dir === 'left' || dir === 'right')) return false;
+      const step = dir === 'up' || dir === 'left' ? -1 : 1;
+      const i = cur ? items.indexOf(cur) : step > 0 ? -1 : items.length;
+      const next = items[(i + step + items.length) % items.length];
+      hud.padClear();
+      next.classList.add('pad-focus');
+      return true;
+    },
+    /** ✕/A on a menu: press the highlighted control. False if nothing is highlighted. */
+    padActivate() {
+      const f = hud.padFocused();
+      if (!f) return false;
+      if (f.type !== 'range') f.click();
+      return true;
+    },
     /** Sound diagnostics text (shown in the sound panel). */
     setDiag(d) {
       const pct = (v) => Math.round(v * 100) + '%';
