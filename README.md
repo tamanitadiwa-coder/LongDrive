@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.1 complete (v0.2.3): vehicle redesign, controller support, PHASE ability and progression, TAMANY.TECH opening.
+**Status:** Stage 2.1 in progress (v0.2.5): Phase 1 vehicles ✓, Phase 2 Ghost ✓.
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -19,26 +19,29 @@ Three lanes, endless traffic. Swipe to change lanes, survive as long as you can.
 - **Fairness:** every new car is checked before it appears, so the player always has a reachable free lane. Collision boxes are slightly smaller than the cars.
 - **Scenery:** the route blends through coast, cliffs, forest and bridge zones. Everything is anchored to real road distance, so nothing loops.
 
-## PHASE
+## GHOST
 
-PHASE is a limited emergency ability: for 1.8 s the car turns ghostly (ice-blue aura, short trail) and passes through traffic.
+GHOST is a skill-earned emergency ability: for 1.8 s the car turns ghostly (ice-blue aura, short trail) and passes through traffic.
 
-- **Activate:** the PHASE button (bottom right), **Shift**, or **L1** on a controller. One press uses one charge, and holding never repeats.
-- **Limits:**
-  - It can't be activated while already active, paused, crashed or on a menu.
-  - There is a 0.3 s lock-out after it ends.
-  - The car flickers for its last 0.45 s.
-- **Ending inside a car:** if PHASE runs out while you're inside a car, you stay ghosted until clear, capped at 0.8 s.
-- **No bonus:** passing *through* a car earns no near-miss points.
-- **Progression:** capacity is earned through **career score**, the total of all finished runs. The milestones are in `CONFIG.phase.unlocks`:
+- **Earning:** every run starts with **0 charges and 0/3 energy**.
+  - Each unique near miss fills one segment of the meter.
+  - The **third** stores exactly **one** charge if there's room. The meter resets to 0/3 either way: with storage full, nothing is stored, so there's no overflow.
+  - Each car can reward only once. Collisions and driving *through* a car give nothing.
+  - Dodges while Ghost is active are risk-free, so they don't count (`CONFIG.ghost.nearMissDuringGhost`).
+- **Activate:** the GHOST button (bottom right), **Shift**, or **L1**.
+  - One press uses one charge; holding never repeats.
+  - It can't be activated with no charge, while active, paused, crashed or on a menu, or for 0.3 s after it ends.
+- **Ending inside a car:** you stay ghosted until clear, capped at 0.8 s.
+- **Storage** (maximum charges held) is earned through **career score**, the total of all finished runs, and set in `CONFIG.ghost.unlocks`:
 
-  | Career score | Charges per run |
+  | Career score | Storage |
   |---|---|
   | 0 | 1 |
   | 10,000 | 2 |
   | 30,000 | 3 (maximum) |
 
-  Unlocks are permanent and every run starts full. Each run is recorded once, by its run id. The save keeps a backup copy, so lost or corrupt data can't take unlocks away.
+  Unlocking storage never grants a charge. Unlocks are permanent, validated on load (never above 3), and backed up. Each run is recorded once.
+- **HUD:** **GHOST charges/storage** (e.g. `GHOST 1/2`) plus a three-segment energy meter. You'll see "+1 GHOST" when a charge is stored and "GHOST FULL" when a cycle completes with storage full.
 
 ## Opening
 
@@ -96,7 +99,7 @@ Optional flags:
 | Touch | Swipe left / right (one swipe = one lane) | Tap (start), Restart button (after a crash) | Pause button, or automatic when the app is hidden |
 | Keyboard | ← → or A / D | Space / Enter | Esc / P |
 | Controller (e.g. PS4 DualShock 4) | D-pad ← → or left stick | ✕ (Cross) | OPTIONS |
-| PHASE | Button (bottom right) · Shift · L1 | | |
+| GHOST | Button (bottom right) · Shift · L1 | | |
 
 **Controller notes**
 
@@ -140,7 +143,7 @@ js/game/traffic.js      spawning and movement
 js/game/fairness.js     "is there always a way through?" check
 js/game/player.js       lane changes, tilt, edge bump
 js/game/scoring.js      distance, near misses, combos
-js/game/progression.js  PHASE capacity from career score
+js/game/progression.js  GHOST capacity from career score
 js/game/assets.js       SVG art → ready-to-draw images
 js/game/rng.js          seeded random numbers
 js/ui/hud.js            HUD, start / pause / game-over screens
