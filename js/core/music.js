@@ -60,12 +60,12 @@ export function createMusic({ ctx, dest, cfg, version, logError = () => {} }) {
     }
     return store.bag[0];
   }
-  function takeNext() {
+  function takeNext(persist = true) {
     const id = peekNext();
     store.bag.shift();
     store.last = id;
     store.plays++;
-    save();
+    if (persist) save();
     return id;
   }
 
@@ -116,6 +116,8 @@ export function createMusic({ ctx, dest, cfg, version, logError = () => {} }) {
   let crossing = false;
   let failures = 0;
   let primed = false;
+  let autoTried = false;
+  let undoTake = null; // rotation before the last startFresh (undone if autoplay was refused)
   const state = { on: true, started: false, blocked: '', skips: 0, crossfades: 0, startedTracks: [] };
 
   const url = (id) => `${cfg.base}${byId[id].file}?v=${cfg.rev || version}`;
@@ -145,29 +147,35 @@ export function createMusic({ ctx, dest, cfg, version, logError = () => {} }) {
       }, 40);
     }
   }
-  function playEl(p) {
+  function playEl(p, quiet = false) {
     const pr = p.el.play();
     if (pr && pr.catch) {
-      pr.catch((e) => {
-        if (e && e.name === 'AbortError') return; // replaced by a newer load
+      return pr.then(() => true, (e) => {
+        if (e && e.name === 'AbortError') return false; // replaced by a newer load
+        if (quiet) return false;
         state.blocked = e && e.name === 'NotAllowedError' ? 'waiting for a tap' : 'could not play';
         logError('music play', e);
+        return false;
       });
     }
+    return Promise.resolve(true);
   }
 
   /** Begin the next song (first start, or after music was switched back on with nothing loaded). */
-  function startFresh(fade = 1.4) {
+  function startFresh(fade = cfg.fadeInSec || 3, quiet = false) {
     const p = cur();
     wire(p);
-    const id = takeNext();
+    undoTake = { bag: store.bag.slice(), last: store.last, plays: store.plays };
+    // an autoplay attempt is only remembered once the song really plays
+    const id = takeNext(!quiet);
     load(p, id);
     if (p.gain) p.gain.gain.value = 0; else p.el.volume = 0;
-    playEl(p);
+    const pr = playEl(p, quiet);
     setLevel(p, 1, fade);
     state.started = true;
     state.startedTracks.push(id);
     if (state.startedTracks.length > 30) state.startedTracks.shift();
+    return pr;
   }
 
   /** Crossfade from the current song into the next one in the bag. */
@@ -242,6 +250,40 @@ export function createMusic({ ctx, dest, cfg, version, logError = () => {} }) {
       }
       if (state.on && !state.started) startFresh();
     },
+    /**
+     * Once, right after loading: start the soundtrack WITHOUT a gesture, if
+     * the browser allows it (installed apps, sites the player uses often).
+     * `ctxRunning` = the audio engine is really running (otherwise the song
+     * would play silently). If refused it is NOT retried; the first tap starts
+     * it instead, and the song it would have used stays first in line.
+     */
+    autostart(ctxRunning) {
+      if (autoTried || state.started || !state.on) return Promise.resolve(false);
+      autoTried = true;
+      if (!ctxRunning) return Promise.resolve(false);
+      const p = cur();
+      const pr = startFresh(cfg.fadeInSec || 3, true);
+      const mark = state.startedTracks.length;
+      const giveUp = () => {
+        // Only undo if nothing has happened since: a tap or a skip in the
+        // meantime owns the player now (a late "aborted" must not rewind it).
+        if (primed || state.startedTracks.length !== mark || p !== cur()) return false;
+        p.el.pause();
+        if (p.gain) p.gain.gain.value = 0;
+        state.started = false;
+        state.blocked = '';
+        state.startedTracks.pop();
+        if (undoTake) Object.assign(store, undoTake); // nothing was saved, so nothing to undo on disk
+        return false;
+      };
+      return pr.then((ok) => {
+        if (!ok) return giveUp();
+        state.autostarted = true;
+        save(); // the song really started: now the rotation moves on
+        return true;
+      });
+    },
+    get autoTried() { return autoTried; },
     /** A later gesture: retry anything the browser refused earlier. */
     kick() {
       if (!primed) return this.prime();

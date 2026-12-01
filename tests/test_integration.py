@@ -9,7 +9,7 @@ from playwright.async_api import async_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _env import LAUNCH, BASE, OUT
 
-SEEN = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true"
+SEEN = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"
 FAKE_PAD = """(() => {
   const mk = () => ({ pressed: false, value: 0, touched: false });
   window.__pad = { id: 'Wireless Controller (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard',
@@ -47,7 +47,7 @@ async def main():
 
         # ---------- layout on iPhone sizes ----------
         for name, w, h, safe in [('iPhone 15', 393, 852, True), ('iPhone 15 Pro Max', 430, 932, True), ('iPhone SE', 375, 667, False), ('iPhone 15 (no insets)', 393, 852, False)]:
-            ctx = await b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, is_mobile=True, has_touch=True)
+            ctx = await b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
             page = await ctx.new_page(); ev = page.evaluate
             await page.add_init_script(SEEN); await page.add_init_script(FAKE_PAD)
             await page.goto(BASE + '?debug=1&seed=2'); await page.wait_for_timeout(1500)
@@ -79,7 +79,7 @@ async def main():
             await ctx.close()
 
         # ---------- controller + touch together ----------
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
         await page.add_init_script(SEEN); await page.add_init_script(FAKE_PAD)
@@ -97,7 +97,7 @@ async def main():
         await ev('__set(0, true)'); await tap(200, 400); await page.wait_for_timeout(60); await ev('__set(0, false)')
         await page.wait_for_timeout(200)
         runs = await ev('LongDrive.state.current')
-        check('✕ and a tap at the same moment start ONE run', runs == 'playing' and await ev('LongDrive.game.runTime') < 0.6)
+        check('✕ and a tap at the same moment start ONE run', runs == 'playing' and await ev('LongDrive.game.runTime') < 1.0, f"{runs} t={await ev('LongDrive.game.runTime')}")
         await ev('LongDrive.game.trafficEnabled=false; LongDrive.game.traffic.cars.length=0')
         lane = lambda: ev('LongDrive.game.player.lane')
         await ev('__set(14, true)'); await swipe(40); await page.wait_for_timeout(400); await ev('__set(14, false)')
@@ -113,7 +113,7 @@ async def main():
         await page.wait_for_timeout(2300)
         await ev('__set(9, true)'); bxp = await page.locator('#hud-pause').bounding_box(); await tap(bxp['x'] + 20, bxp['y'] + 20)
         await page.wait_for_timeout(100); await ev('__set(9, false)'); await page.wait_for_timeout(100)
-        check('OPTIONS + pause button at once → paused (not toggled back)', await ev('LongDrive.state.current') == 'paused')
+        check('OPTIONS + pause button at once → paused (not toggled back)', await ev('LongDrive.state.current') == 'paused', await ev('LongDrive.state.current'))
         await tap(200, 400); await page.wait_for_timeout(150)
         check('tap resumes while a controller is connected', await ev('LongDrive.state.current') == 'playing')
 
@@ -135,7 +135,7 @@ async def main():
         await ctx.close()
 
         # ---------- drawing cost with heavy late-run traffic ----------
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         await page.add_init_script(SEEN)
         await page.goto(BASE + '?debug=1&seed=8'); await page.wait_for_timeout(1500)

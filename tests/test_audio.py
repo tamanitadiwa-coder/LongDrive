@@ -12,7 +12,7 @@ results = []
 def check(name, ok, detail=''):
     results.append(bool(ok)); print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if detail else ''))
 
-NO_SPLASH = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true"
+NO_SPLASH = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"
 ADD_CAR = """((type, laneOff, dz, v) => { const g = LongDrive.game; const l = Math.max(0, Math.min(2, g.player.lane + laneOff)); const id = Math.random();
   const r = g.assets.vehicles[type].body; g.traffic.cars.push({ id, type, color: 'red', lane: l, lat: (l - 1) * 3.6, len: r.l, w: r.w,
   z: g.dist + dz, prevZ: g.dist + dz, v, threat: false, close: false, passed: false }); return id; })"""
@@ -20,7 +20,7 @@ ADD_CAR = """((type, laneOff, dz, v) => { const g = LongDrive.game; const l = Ma
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(**LAUNCH)
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
         await page.add_init_script(NO_SPLASH)
@@ -189,7 +189,7 @@ async def main():
         s = await A()
         check('after reopening: volumes, music off and mute restored', {k: s['settings'][k] for k in ('fx', 'music', 'musicOn', 'muted')} == {'fx': 0.4, 'music': 0, 'musicOn': False, 'muted': True} and s['master'] < 0.02)
         await page.click('#menu-settings'); await page.wait_for_timeout(300)
-        await tap(200, 160); await page.keyboard.press('Space'); await page.wait_for_timeout(300)
+        await tap(12, 430); await page.keyboard.press('Space'); await page.wait_for_timeout(300)
         check('start screen: Settings opens the panel; taps/keys on it never start a run',
               await ev("document.getElementById('scr-sound').classList.contains('on')") and await ev('LongDrive.state.current') == 'ready')
         await page.click('#snd-mute'); await page.click('#np-onoff')
@@ -216,7 +216,7 @@ async def main():
         check('no page errors', not errs, '; '.join(errs))
 
         # ---------- Stage 2.3: sound check panel (fresh launch, first gesture = a test button) ----------
-        ctx2 = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        ctx2 = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True); await ctx2.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         # Pretend to be Safari 17+: an audio-session object the game must set to "playback" (never "ambient").
         await ctx2.add_init_script("Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true });")
         pg = await ctx2.new_page(); ev2 = pg.evaluate; errs2 = []; pg.on('pageerror', lambda e: errs2.append(str(e)))

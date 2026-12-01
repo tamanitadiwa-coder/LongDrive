@@ -625,6 +625,22 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
     // Back-compat for older callers/tests.
     setSfx(v) { for (const c of ['engine', 'road', 'fx', 'ui']) settings[c] = Math.min(1, Math.max(0, +v || 0)); applyVolumes(); saveSettings(); },
     setMusic(v) { setVol('music')(v); },
+    /**
+     * Right after the game has loaded: try ONCE to start the soundtrack
+     * without a tap (fading in from silence). Browsers that require a tap
+     * refuse; then the first tap starts it. Never retried in a loop.
+     */
+    async autostart() {
+      if (!settings.musicOn || music.autoTried) return false;
+      let running = ctx.state === 'running';
+      if (!running) {
+        try { await Promise.race([ctx.resume(), new Promise((r) => setTimeout(r, 350))]); } catch (_) {}
+        running = ctx.state === 'running';
+      }
+      const ok = await music.autostart(running);
+      if (ok) markRunning();
+      return ok;
+    },
     music: {
       start: () => music.kick(),
       skip: () => { const ok = music.skip(); if (ok) play('uiSkip', { vary: 0 }); return ok; },

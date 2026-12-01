@@ -4,7 +4,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE   # same sub-path as GitHub Pages
-VER = '0.5.0'
+VER = '0.5.1'
 CACHE = f'longdrive-v{VER}'
 results = []
 
@@ -41,9 +41,9 @@ async def main():
         browser = await p.chromium.launch(**LAUNCH)
 
         # ================= Desktop =================
-        ctx = await browser.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=2)
+        ctx = await browser.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=2); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
-        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         errors, failed_req = [], []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
@@ -58,7 +58,7 @@ async def main():
         vers |= set(re.findall(r"longdrive-v([0-9.]+)", open(ROOT + '/sw.js').read()))
         check('release: one version everywhere (index, config, sw)', vers == {VER}, str(vers))
         mods = await ev("performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/js/'))")
-        check('all 24 modules loaded via versioned ?v= addresses', len(mods) == 24 and all(m.endswith('?v=' + VER) for m in mods), str(len(mods)))
+        check('all 28 modules loaded via versioned ?v= addresses', len(mods) == 28 and all(m.endswith('?v=' + VER) for m in mods), str(len(mods)))
         man = await ev("fetch(document.querySelector('link[rel=manifest]').href).then(r=>r.json())")
         check('manifest: LongDrive, portrait, standalone', man['name'] == 'LongDrive' and man['orientation'] == 'portrait' and man['display'] == 'standalone')
         check('fonts: Saira loaded', await ev("document.fonts.check('italic 800 20px Saira')"))
@@ -131,7 +131,11 @@ async def main():
         await ev("localStorage.setItem('longdrive.save','{bad')"); errors.clear(); await page.reload(); await page.wait_for_timeout(1500)
         check('storage: corrupt main save → restored from backup copy', not errors and await ev('LongDrive.storage.data.best') == data['best'] and await ev('LongDrive.storage.restoredFromBackup') and await ev("LongDrive.state.current") == 'ready')
         await ev("localStorage.setItem('longdrive.save','{bad'); localStorage.setItem('longdrive.save.bak','{bad')"); errors.clear(); await page.reload(); await page.wait_for_timeout(1500)
-        check('storage: both copies corrupt → clean defaults, game still starts', not errors and await ev('LongDrive.storage.data.best') == 0 and await ev("LongDrive.state.current") == 'ready')
+        check('storage: both quick copies corrupt → progress recovered from the save history (IndexedDB)', not errors and await ev('LongDrive.storage.data.best') == data['best'] and await ev('LongDrive.storage.restoredFrom') == 'history' and await ev("LongDrive.state.current") == 'ready')
+        await ev("localStorage.setItem('longdrive.save','{bad'); localStorage.setItem('longdrive.save.bak','{bad'); new Promise(r => { const q = indexedDB.deleteDatabase('longdrive'); q.onsuccess = q.onerror = q.onblocked = () => r(0); })")
+        errors.clear(); await page.reload(); await page.wait_for_timeout(1500)
+        check('storage: every copy unreadable → game still starts, original parked, never silently overwritten', not errors and await ev("LongDrive.state.current") == 'ready'
+              and await ev("localStorage.getItem('longdrive.save.unreadable') !== null") and await ev('!!LongDrive.storage.loadError'))
         await ev("localStorage.clear(); localStorage.setItem('longdrive.save', JSON.stringify({version:1,best:500,stats:{runs:3}}))"); await page.reload(); await page.wait_for_timeout(1500)
         check('storage: older save (no new stats fields) loads fine', await ev('LongDrive.storage.data.best') == 500 and await ev('LongDrive.storage.data.stats.bestCombo') == 0)
         await page.goto(BASE); await page.wait_for_timeout(1500)
@@ -142,9 +146,9 @@ async def main():
 
         # ================= iPhone 15 emulation =================
         ctx = await browser.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True,
-            user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')
+            user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
-        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
         await page.goto(BASE + '?debug=1&seed=5'); await page.wait_for_timeout(1800)
         cdp = await ctx.new_cdp_session(page)
@@ -244,16 +248,16 @@ async def main():
         await ctx.close()
 
         # ================= Offline under /LongDrive/ =================
-        ctx = await browser.new_context(viewport={'width': 393, 'height': 852})
+        ctx = await browser.new_context(viewport={'width': 393, 'height': 852}); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
-        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
         await page.goto(BASE + '?sw=1&debug=1')
         await ev('navigator.serviceWorker.ready.then(()=>true)'); await page.wait_for_timeout(1200)
         scope = await ev('navigator.serviceWorker.getRegistration().then(r=>r.scope)')
         check('sw: scope is /LongDrive/', scope.endswith('/LongDrive/'), scope)
         cached = await ev(f"caches.open('{CACHE}').then(c=>c.keys()).then(k=>k.length)")
-        check('sw: all 137 core files cached (code, art, sound, garage, fonts)', cached == 137, str(cached))
+        check('sw: all 141 core files cached (code, art, sound, garage, fonts)', cached == 141, str(cached))
         await ctx.set_offline(True)
         await page.goto(BASE + '?sw=1&debug=1'); await page.wait_for_timeout(1800)
         check('offline: game loads, art decodes, start screen ready', await ev("!!window.LongDrive && LongDrive.state.current === 'ready' && !!LongDrive.game") and not errors, '; '.join(errors))
@@ -263,9 +267,9 @@ async def main():
         await ctx.close()
 
         # ================= Release update (fresh visit, as on a phone) =================
-        ctx = await browser.new_context(viewport={'width': 393, 'height': 852})
+        ctx = await browser.new_context(viewport={'width': 393, 'height': 852}); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
-        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         await page.goto(BASE + '?sw=1&debug=1')
         await page.wait_for_function('!!navigator.serviceWorker.controller', timeout=8000)
         await page.wait_for_timeout(2000)  # let the first install settle, like a real first visit

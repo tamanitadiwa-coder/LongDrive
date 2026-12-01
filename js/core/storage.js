@@ -1,23 +1,37 @@
-// LongDrive — local save data.
+// LongDrive — save data (local-first, crash-resistant).
 //
-// Everything is stored on the device in one localStorage entry as small,
-// versioned JSON. No accounts, no server.
-//  • If storage is unavailable (e.g. blocked), the game keeps working with
-//    an in-memory copy — records simply won't survive a reload.
-//  • Saved data is merged onto the defaults, so adding new fields later
-//    never breaks older saves. `migrate()` handles real format changes.
-//  • Only write at meaningful moments (run ends, setting changes) —
-//    never every frame.
-//  • A backup copy is written alongside the main save. If the main copy is
-//    ever missing or corrupt, the backup restores it; values that can only
-//    grow (best score, career score, unlocked Ghost capacity) take the
-//    higher of the two, so progress can't silently go backwards.
-//  • Each run is recorded at most once (by its run id), so reloads or a
-//    repeated callback can never add the same score twice.
-//  • Schema 2 (Stage 2.5) adds cumulative distance and the garage. Older
-//    saves are migrated in memory; the untouched original is kept under
-//    `<key>.v1` before the first write. A save that cannot be read or
-//    migrated is copied to `<key>.unreadable` and never overwritten.
+// Everything is stored ON THE DEVICE. There is no cloud save yet, and the
+// game never says there is.
+//
+// Layers (each write goes to all of them; a load uses the best valid copy):
+//   1. localStorage  `<key>`        main copy — synchronous, so it is already
+//                    `<key>.bak`    on disk the moment a run is recorded,
+//                                   even if the battery dies a second later
+//   2. IndexedDB     `longdrive`    the last GENERATIONS saves, each a
+//                                   separate record written in a transaction
+//   3. Untouchable   `<key>.v1/.v2` the original from before a migration
+//      copies        `<key>.unreadable`  a save that could not be read
+//                    `<key>.before-restore`  progress replaced by a restore
+//
+// Integrity: every copy carries a checksum of its own text. A copy whose
+// checksum does not match (an interrupted or damaged write) is ignored —
+// never loaded, never used to overwrite a good copy. Copies from before
+// checksums existed (v0.5.0 and older) are accepted as they are.
+// Values that can only grow (best, career, distance, unlocks, runs …) take
+// the HIGHEST across all valid copies, so progress never goes backwards.
+// Progress is never silently reset: if nothing can be read, the original is
+// parked under `.unreadable` and the player is told (with what to do).
+//
+// "Saved" is only reported after a write has been read back and verified.
+//
+// Schema history: 1 (v0.2–0.3) → 2 (v0.4, distance + garage) → 3 (v0.5.1,
+// player identity + records). Older saves are migrated in memory; the
+// untouched original is kept under `<key>.v<n>` before the first write.
+
+const GENERATIONS = 6;
+const DB_NAME = 'longdrive';
+const DB_STORE = 'saves';
+const PREF_KEYS = ['longdrive.audio', 'longdrive.music']; // saved with each generation and in exports
 
 let GARAGE_DEF = null; // { cars: [{ id, paint }], paints: {…} } — set by createStorage
 
@@ -39,24 +53,64 @@ function defaults(schemaVersion) {
       sound: true,
     },
     stats: {
-      runs: 0,
+      runs: 0,           // finished runs (a crash ends a run)
       nearMisses: 0,
       bestCombo: 0,
+      abandoned: 0,      // runs left from the pause menu (not counted as finished)
+    },
+    records: {
+      bestDistance: 0,   // longest single run, metres
+      bestNearMisses: 0, // most near misses in one run
     },
     career: {
       score: 0,          // total score across all finished runs
       ghostCapacity: 1,  // permanently unlocked Ghost STORAGE (max charges held)
       lastRunId: '',     // id of the last recorded run (duplicate guard)
-      distance: 0,       // metres driven across all finished runs (garage unlocks)
+      lastLeftId: '',    // id of the last abandoned run credited (duplicate guard)
+      distance: 0,       // metres driven (finished + abandoned runs) — garage unlocks
       distanceEstimated: false, // true if older runs were credited by estimate (migration)
     },
     garage: garageDefaults(),
+    player: {
+      id: '',            // random id made on this device
+      handle: '',        // as typed, e.g. Night_Rider
+      norm: '',          // for uniqueness (lower-case, no separators)
+      status: 'none',    // none | local (this device only) | pending (to be checked online) | verified (reserved online)
+      token: '',         // proof of ownership for renames (online registry); this device only
+      since: 0,          // when the current handle was confirmed
+      previous: '',      // last handle before a change
+    },
   };
+}
+
+// ---- integrity -----------------------------------------------------------
+/** FNV-1a 32-bit — enough to detect a torn or damaged write (not security). */
+export function checksum(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+const SUM_TAIL = /,"_sum":"([0-9a-f]{8})"\}$/;
+/** data → text with its checksum appended as the last field. */
+function seal(data) {
+  const json = JSON.stringify(data);
+  return json.slice(0, -1) + `,"_sum":"${checksum(json)}"}`;
+}
+/** text → the JSON body, or throws if the checksum is present and wrong. */
+function unseal(raw) {
+  const m = SUM_TAIL.exec(raw);
+  if (!m) return raw; // written before checksums existed
+  const body = raw.slice(0, m.index) + '}';
+  if (checksum(body) !== m[1]) throw new Error('checksum mismatch (damaged or interrupted write)');
+  return body;
 }
 
 function parseSave(raw, schemaVersion) {
   if (!raw) return null;
-  let saved = JSON.parse(raw); // throws on corrupt JSON
+  let saved = JSON.parse(unseal(raw)); // throws on corrupt JSON or a bad checksum
   if (!isPlainObject(saved)) throw new Error('save is not an object');
   // v0.2.3 called the ability "Phase": carry its unlocked storage over.
   if (isPlainObject(saved.career) && typeof saved.career.phaseCapacity === 'number' && !('ghostCapacity' in saved.career)) {
@@ -102,7 +156,29 @@ function migrate(saved, fromVersion) {
     }
     if (!isPlainObject(saved.garage)) saved.garage = garageDefaults();
   }
+  // v2 → v3: adds `player` and `records` (filled from defaults); nothing changes meaning.
   return saved;
+}
+
+/** Combine two valid saves: everything that only grows takes the higher value. */
+function mergeBest(a, b) {
+  if (!b) return a;
+  a.best = Math.max(a.best, b.best);
+  if (b.career.score > a.career.score) {
+    a.career.score = b.career.score;
+    a.career.lastRunId = b.career.lastRunId;
+  }
+  a.career.ghostCapacity = Math.max(a.career.ghostCapacity, b.career.ghostCapacity);
+  a.career.distance = Math.max(a.career.distance, b.career.distance);
+  for (const k of Object.keys(a.stats)) if (typeof a.stats[k] === 'number') a.stats[k] = Math.max(a.stats[k], b.stats[k] || 0);
+  for (const k of Object.keys(a.records)) a.records[k] = Math.max(a.records[k], b.records[k] || 0);
+  for (const id of Object.keys(a.garage.owned)) if (b.garage.owned[id]) a.garage.owned[id] = true; // unlocks never go backwards
+  if (!a.player.handle && b.player.handle) a.player = { ...b.player }; // never lose a confirmed identity
+  return a;
+}
+/** A single number for "how much progress is in this save" (used to pick the best copy). */
+function progressOf(d) {
+  return d.career.distance + d.career.score + d.stats.runs * 1000 + d.best;
 }
 
 function probe() {
@@ -123,6 +199,8 @@ function validate(data, maxGhostCapacity) {
   c.score = Math.max(0, Math.floor(c.score) || 0);
   c.distance = Math.max(0, Math.floor(c.distance) || 0);
   data.best = Math.max(0, Math.floor(data.best) || 0);
+  if (!['none', 'local', 'pending', 'verified'].includes(data.player.status)) data.player.status = data.player.handle ? 'local' : 'none';
+  if (!data.player.handle) data.player.status = 'none';
   if (GARAGE_DEF) {
     const g = data.garage;
     const first = GARAGE_DEF.cars[0].id;
@@ -135,15 +213,47 @@ function validate(data, maxGhostCapacity) {
   return data;
 }
 
+// ---- IndexedDB (async; every failure is caught and only lowers redundancy)
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined' || !indexedDB) return reject(new Error('no IndexedDB'));
+    let req;
+    try { req = indexedDB.open(DB_NAME, 1); } catch (e) { return reject(e); }
+    req.onupgradeneeded = () => { req.result.createObjectStore(DB_STORE, { keyPath: 'gen' }); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+    req.onblocked = () => reject(new Error('IndexedDB blocked'));
+  });
+}
+const txDone = (tx) => new Promise((resolve, reject) => {
+  tx.oncomplete = () => resolve();
+  tx.onerror = () => reject(tx.error || new Error('transaction failed'));
+  tx.onabort = () => reject(tx.error || new Error('transaction aborted'));
+});
+const reqP = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+
+function readPrefs() {
+  const out = {};
+  for (const k of PREF_KEYS) {
+    try { const v = localStorage.getItem(k); if (v !== null) out[k] = v; } catch (_) {}
+  }
+  return out;
+}
+
 export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage = null }) {
   GARAGE_DEF = garage;
   const available = probe();
   let data = defaults(schemaVersion);
   let loadError = null;
   let migratedFrom = null;
-
+  let restoredFrom = null; // null | 'backup' | 'history'
   const backupKey = key + '.bak';
-  let restoredFromBackup = false;
+  const listeners = new Set();
+  const status = { state: 'idle', lastSaved: 0, lastError: '', failures: 0, idb: 'opening', generations: 0, verifiedWrites: 0 };
+  const emit = (state, extra = {}) => {
+    Object.assign(status, { state }, extra);
+    for (const fn of listeners) { try { fn(status.state, status); } catch (_) {} }
+  };
 
   if (available) {
     let main = null;
@@ -152,7 +262,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
     try {
       rawMain = localStorage.getItem(key);
       if (rawMain) {
-        const v = JSON.parse(rawMain).version;
+        const v = JSON.parse(unseal(rawMain)).version;
         if (v !== schemaVersion) {
           migratedFrom = Number.isFinite(v) ? v : 1;
           // Keep the original, untouched, before anything is written.
@@ -173,59 +283,136 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
     } catch (_) { /* ignore a bad backup */ }
 
     if (main) {
-      data = main;
-      if (backup) {
-        // Monotonic values: never go backwards.
-        data.best = Math.max(data.best, backup.best);
-        if (backup.career.score > data.career.score) {
-          data.career.score = backup.career.score;
-          data.career.lastRunId = backup.career.lastRunId;
-        }
-        data.career.ghostCapacity = Math.max(data.career.ghostCapacity, backup.career.ghostCapacity);
-        data.stats.runs = Math.max(data.stats.runs, backup.stats.runs);
-        data.career.distance = Math.max(data.career.distance, backup.career.distance);
-        for (const id of Object.keys(data.garage.owned)) {
-          if (backup.garage.owned[id]) data.garage.owned[id] = true; // unlocks never go backwards
-        }
-      }
+      data = mergeBest(main, backup);
     } else if (backup) {
       data = backup; // main copy missing or corrupt → restore from backup
-      restoredFromBackup = true;
+      restoredFrom = 'backup';
     }
-    // corrupt/missing both → defaults (never crash)
+    // corrupt/missing both → defaults for now; the IndexedDB history is checked next
     validate(data, maxGhostCapacity);
   }
 
-  function save() {
+  // ---- writing --------------------------------------------------------------
+  let gen = 0;          // last IndexedDB generation number
+  let dbp = null;       // Promise<IDBDatabase>
+  let pendingIdb = null;
+  let lsFailedOnce = false;
+
+  /** Synchronous part: main + backup in localStorage, each read back. */
+  function writeLocal(text) {
     if (!available) return false;
     try {
-      const json = JSON.stringify(data);
-      localStorage.setItem(key, json);
-      localStorage.setItem(backupKey, json);
+      localStorage.setItem(key, text);
+      if (localStorage.getItem(key) !== text) throw new Error('read-back mismatch');
+      localStorage.setItem(backupKey, text); // only after the main copy is known good
       return true;
-    } catch (_) {
-      return false; // quota or private mode — fail quietly
+    } catch (e) {
+      status.lastError = String(e && e.message ? e.message : e);
+      lsFailedOnce = true;
+      return false;
     }
   }
+  /** Asynchronous part: a new IndexedDB generation, read back, old ones pruned. */
+  async function writeHistory(text) {
+    const db = await dbp;
+    const rec = { gen: ++gen, at: Date.now(), text, sum: checksum(text), prefs: readPrefs() };
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    const st = tx.objectStore(DB_STORE);
+    st.put(rec);
+    const keys = await reqP(st.getAllKeys());
+    for (const k of keys) if (k <= rec.gen - GENERATIONS) st.delete(k);
+    await txDone(tx);
+    const back = await reqP(db.transaction(DB_STORE).objectStore(DB_STORE).get(rec.gen));
+    if (!back || back.sum !== rec.sum || back.text !== text) throw new Error('history read-back mismatch');
+    status.generations = Math.min(GENERATIONS, keys.filter((k) => k > rec.gen - GENERATIONS).length + (keys.includes(rec.gen) ? 0 : 1));
+    return true;
+  }
+
+  /**
+   * Save now. Returns true if the synchronous copy is safely on disk.
+   * Listeners hear 'saving' then 'saved' (only after a verified write) or
+   * 'failed' (no copy could be written).
+   */
+  let seq = 0;
+  function save() {
+    const mine = ++seq;
+    emit('saving');
+    const text = seal(data);
+    const localOk = writeLocal(text);
+    const finish = (idbOk) => {
+      if (mine !== seq) return; // a newer save is in flight: report that one, not this
+      if (localOk || idbOk) {
+        status.verifiedWrites++;
+        emit('saved', { lastSaved: Date.now(), failures: 0 });
+      } else {
+        emit('failed', { failures: status.failures + 1 });
+      }
+    };
+    if (!dbp) { finish(false); return localOk; }
+    // chain so generations are written in order
+    pendingIdb = (pendingIdb || Promise.resolve()).then(() => writeHistory(text)).then(
+      () => { status.idb = 'ok'; finish(true); },
+      (e) => { status.idb = 'failed: ' + (e && e.message ? e.message : e); finish(false); },
+    );
+    return localOk;
+  }
+
+  // ---- startup: open the history and recover anything better than localStorage
+  const ready = (async () => {
+    try {
+      dbp = idbOpen();
+      const db = await dbp;
+      const all = await reqP(db.transaction(DB_STORE).objectStore(DB_STORE).getAll());
+      gen = all.reduce((m, r) => Math.max(m, r.gen || 0), 0);
+      status.generations = all.length;
+      status.idb = 'ok';
+      let bestCopy = null;
+      for (const r of all.sort((x, y) => y.gen - x.gen)) {
+        try {
+          if (r.sum !== checksum(r.text)) continue;          // torn record: skip
+          const d = parseSave(r.text, schemaVersion);
+          if (!bestCopy || progressOf(d) > progressOf(bestCopy)) bestCopy = d;
+        } catch (_) { /* skip damaged generation */ }
+      }
+      if (bestCopy) {
+        const before = progressOf(data);
+        const hadNothing = !data.player.handle && before === 0;
+        if (hadNothing) {
+          data = bestCopy;
+          if (loadError || restoredFrom || !localStorage.getItem(key)) restoredFrom = 'history';
+        } else {
+          data = mergeBest(data, bestCopy);
+        }
+        validate(data, maxGhostCapacity);
+        if (progressOf(data) > before || hadNothing) {
+          if (!restoredFrom && progressOf(data) > before) restoredFrom = 'history';
+          save(); // write the recovered state back to every layer
+        }
+      }
+    } catch (e) {
+      dbp = null; // no IndexedDB (private mode, very old browser): localStorage only
+      status.idb = 'unavailable: ' + (e && e.message ? e.message : e);
+    }
+  })();
 
   return {
-    get available() {
-      return available;
-    },
-    get loadError() {
-      return loadError;
-    },
-    get restoredFromBackup() {
-      return restoredFromBackup;
-    },
+    get available() { return available; },
+    get loadError() { return loadError; },
+    /** 'backup' | 'history' | null — where progress was recovered from this launch. */
+    get restoredFrom() { return restoredFrom; },
+    get restoredFromBackup() { return !!restoredFrom; },
     /** Schema version the save was migrated from this launch (null if none). */
-    get migratedFrom() {
-      return migratedFrom;
-    },
+    get migratedFrom() { return migratedFrom; },
     /** Read-only view for display. Change data through the methods below. */
-    get data() {
-      return data;
-    },
+    get data() { return data; },
+    /** Resolves once the save history has been checked (≤ a moment; never rejects). */
+    ready,
+    status,
+    /** fn(state, status) for 'saving' | 'saved' | 'failed'. Returns an unsubscribe function. */
+    onStatus(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** Resolves when every write started so far has finished (tests, export). */
+    flush() { return (pendingIdb || Promise.resolve()).then(() => status.state); },
+    save,
 
     /**
      * Records a finished run once. Returns { isBest, duplicate }.
@@ -239,14 +426,34 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
       if (Number.isFinite(score) && score > 0) data.career.score += Math.floor(score);
       if (extra && extra.runId) data.career.lastRunId = String(extra.runId);
       if (extra) {
-        if (Number.isFinite(extra.distance) && extra.distance > 0) data.career.distance += Math.floor(extra.distance);
-        if (Number.isFinite(extra.nearMisses)) data.stats.nearMisses += extra.nearMisses;
+        if (Number.isFinite(extra.distance) && extra.distance > 0) {
+          data.career.distance += Math.floor(extra.distance);
+          data.records.bestDistance = Math.max(data.records.bestDistance, Math.floor(extra.distance));
+        }
+        if (Number.isFinite(extra.nearMisses)) {
+          data.stats.nearMisses += extra.nearMisses;
+          data.records.bestNearMisses = Math.max(data.records.bestNearMisses, extra.nearMisses);
+        }
         if (Number.isFinite(extra.bestCombo) && extra.bestCombo > data.stats.bestCombo) data.stats.bestCombo = extra.bestCombo;
       }
       const isBest = Number.isFinite(score) && score > data.best;
       if (isBest) data.best = Math.floor(score);
       save();
       return { isBest, duplicate: false };
+    },
+
+    /**
+     * A run left from the pause menu (Back to Menu / Restart): the distance
+     * driven still counts towards the garage, but it is NOT a finished run —
+     * no score, no best, no run count. Once per run id.
+     */
+    recordAbandoned(extra) {
+      if (!extra || !extra.runId || extra.runId === data.career.lastLeftId || extra.runId === data.career.lastRunId) return false;
+      data.career.lastLeftId = String(extra.runId);
+      data.stats.abandoned += 1;
+      if (Number.isFinite(extra.distance) && extra.distance > 0) data.career.distance += Math.floor(extra.distance);
+      save();
+      return true;
     },
 
     /** Raises the unlocked Ghost capacity (never lowers it). Returns true if it changed. */
@@ -287,6 +494,17 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
       return true;
     },
 
+    // ---- Player identity ----
+    /** Stores the player's identity (fields of `player`). Saved immediately. */
+    setPlayer(p) {
+      const cur = data.player;
+      const next = { ...cur, ...p };
+      if (p.handle && cur.handle && p.handle !== cur.handle) next.previous = cur.handle;
+      data.player = mergeInto(defaults(schemaVersion).player, next);
+      validate(data, maxGhostCapacity);
+      return save();
+    },
+
     setSetting(name, value) {
       if (!(name in data.settings)) return false;
       if (typeof value !== typeof data.settings[name]) return false;
@@ -294,7 +512,44 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
       return save();
     },
 
-    /** Wipes saved progress (for a future settings option / debugging). */
+    // ---- Export / restore (Settings → Progress) ----
+    /** Everything needed to rebuild this player's progress on any device. */
+    exportBundle() {
+      const text = seal(data);
+      return {
+        app: 'LongDrive', kind: 'progress', format: 1, exportedAt: new Date().toISOString(),
+        handle: data.player.handle, save: text, sum: checksum(text), prefs: readPrefs(),
+      };
+    },
+    /**
+     * Restore from an exported file. Never merges silently: the file replaces
+     * this device's progress, and the current progress is first kept under
+     * `<key>.before-restore` (and in the save history). Returns { ok, message }.
+     */
+    importBundle(obj) {
+      try {
+        if (typeof obj === 'string') obj = JSON.parse(obj);
+        if (!isPlainObject(obj) || obj.app !== 'LongDrive' || obj.kind !== 'progress' || typeof obj.save !== 'string') {
+          return { ok: false, message: 'That file isn’t a LongDrive progress file.' };
+        }
+        if (obj.sum !== checksum(obj.save)) return { ok: false, message: 'That file is damaged — progress was not changed.' };
+        const incoming = parseSave(obj.save, schemaVersion); // also verifies the inner checksum
+        validate(incoming, maxGhostCapacity);
+        if (available) {
+          try { localStorage.setItem(key + '.before-restore', seal(data)); } catch (_) { return { ok: false, message: 'Storage is full — progress was not changed.' }; }
+        }
+        data = incoming;
+        if (isPlainObject(obj.prefs)) {
+          for (const k of PREF_KEYS) if (typeof obj.prefs[k] === 'string') { try { localStorage.setItem(k, obj.prefs[k]); } catch (_) {} }
+        }
+        const ok = save();
+        return ok || dbp ? { ok: true, message: 'Progress restored.' } : { ok: false, message: 'Unable to save the restored progress.' };
+      } catch (e) {
+        return { ok: false, message: 'That file couldn’t be read — progress was not changed.' };
+      }
+    },
+
+    /** Wipes saved progress (debugging only; never called by the game). */
     reset() {
       data = defaults(schemaVersion);
       if (available) {

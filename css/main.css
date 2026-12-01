@@ -1402,3 +1402,95 @@ input[type='range'].pad-focus {
   margin: 0;
   white-space: nowrap;
 }
+
+/* ---- v0.5.1: driver name, Save LongDrive, leave-run dialog, save line ---- */
+#scr-sound { touch-action: pan-y; }
+#scr-welcome, #scr-install { z-index: 6; }
+#scr-confirm { z-index: 8; background: rgba(0, 0, 0, 0.78); }
+#scr-welcome.on, #scr-install.on, #scr-confirm.on { pointer-events: auto; }
+#scr-welcome { background: radial-gradient(120% 70% at 50% 35%, rgba(12, 22, 44, 0.92), rgba(0, 0, 0, 0.96)); gap: 12px; }
+.welcome-open #scr-start, .welcome-open #hud-hint, .welcome-open #hud-score,
+.install-open #scr-start, .install-open #hud-hint,
+.confirm-open #scr-pause { opacity: 0 !important; visibility: hidden !important; }
+.wel-mark { font-size: 38px; margin-bottom: 10px; }
+.wel-form { width: min(300px, 84vw); margin: 4px 0 0; }
+#wel-input {
+  pointer-events: auto;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+  box-sizing: border-box;
+  width: 100%;
+  height: 54px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(111, 227, 255, 0.35);
+  color: var(--white);
+  font-family: var(--display);
+  font-weight: 800;
+  font-style: italic;
+  font-size: 22px; /* ≥16px: iPhone doesn't zoom into the field */
+  letter-spacing: 0.03em;
+  text-align: center;
+  outline: none;
+  caret-color: var(--ice);
+}
+#wel-input:focus { box-shadow: inset 0 0 0 2px var(--ice); background: rgba(111, 227, 255, 0.06); }
+#wel-input::placeholder { color: rgba(184, 188, 194, 0.35); }
+#wel-input[readonly] { opacity: 0.6; }
+.wel-msg { min-height: 16px; margin: 0; font-size: 12px; letter-spacing: 0.06em; color: rgba(184, 188, 194, 0.85); text-align: center; }
+.wel-msg[data-tone='ok'] { color: var(--ice); }
+.wel-msg[data-tone='bad'] { color: #ff8a8a; }
+.wel-row { display: grid; grid-template-columns: 1fr; gap: 8px; width: min(300px, 84vw); }
+#scr-welcome.change .wel-row { grid-template-columns: 1fr 1fr; }
+#wel-cancel { display: none; }
+#scr-welcome.change #wel-cancel { display: block; }
+.wel-row .btn, #wel-confirm, .wel-offline { min-width: 0; width: min(300px, 84vw); }
+.wel-row .btn { width: 100%; }
+.wel-offline { display: none; }
+.wel-offline.on { display: block; }
+.wel-note { max-width: 300px; margin: 6px 0 0; font-size: 11px; line-height: 1.55; text-align: center; color: rgba(184, 188, 194, 0.7); }
+.btn:disabled { opacity: 0.55; }
+.driver-line { margin: 2px 0 0; font-weight: 600; font-size: 10px; letter-spacing: 0.26em; color: rgba(111, 227, 255, 0.75); }
+.driver-line:empty { display: none; }
+#menu-install { height: 34px; font-size: 12px; min-width: 0; width: auto; padding: 0 14px; box-shadow: none; background: none;
+  color: rgba(184, 188, 194, 0.9); letter-spacing: 0.08em; text-decoration: underline; text-decoration-color: rgba(111, 227, 255, 0.5); text-underline-offset: 4px; }
+#menu-install[hidden] { display: none; }
+.driver-line { margin-top: -6px !important; }
+#btn-menu-pause { margin-top: -2px; }
+/* Leave this run? */
+.cf-title { margin: 0; font-family: var(--display); font-weight: 800; font-style: italic; font-size: 26px; color: var(--white); }
+.cf-text { max-width: 280px; margin: 0 0 6px; font-size: 12px; line-height: 1.5; text-align: center; color: rgba(184, 188, 194, 0.85); }
+.cf-text:empty { display: none; }
+/* Save LongDrive */
+#scr-install { background: rgba(0, 0, 0, 0.86); gap: 12px; }
+.ins-title { margin: 0; font-family: var(--display); font-weight: 800; font-style: italic; font-size: 24px; color: var(--white); text-align: center; }
+.ins-steps { display: flex; flex-direction: column; gap: 10px; width: min(310px, 86vw); margin: 4px 0; padding: 0; list-style: none; counter-reset: st; }
+.ins-steps li {
+  counter-increment: st;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  font-size: 14px;
+  line-height: 1.4;
+  color: rgba(230, 232, 235, 0.95);
+}
+.ins-steps li::before { content: counter(st); flex: none; width: 22px; font-family: var(--display); font-weight: 800; font-style: italic; color: var(--ice); }
+.ins-steps b { color: var(--white); }
+.ins-ico { flex: none; width: 26px; height: 26px; color: var(--ice); }
+.ins-ico svg { width: 100%; height: 100%; }
+.ins-why, .ins-offline { max-width: 300px; margin: 0; font-size: 12px; line-height: 1.5; text-align: center; color: rgba(184, 188, 194, 0.85); }
+.ins-offline { color: rgba(111, 227, 255, 0.85); }
+#ins-install[hidden] { display: none; }
+/* Game over: Saving… / Progress saved / Unable to save */
+.save-line { min-height: 14px; margin: -4px 0 0; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(184, 188, 194, 0.7); }
+.save-line[data-state='saved'] { color: rgba(111, 227, 255, 0.8); }
+.save-line[data-state='failed'] { color: #ff8a8a; letter-spacing: 0.08em; }
+/* Keyboard focus stays visible (Tab) */
+#ui button:focus-visible { outline: 2px solid var(--ice); outline-offset: 3px; }

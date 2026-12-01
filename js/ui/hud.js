@@ -64,10 +64,12 @@ export function createHud(root, handlers) {
       <h1 class="wordmark">Long<span>Drive</span></h1>
       <p class="cta" id="start-cta">Loading…</p>
       <p class="career" id="start-career"></p>
+      <p class="driver-line" id="driver-line"></p>
       <nav class="menu" aria-label="Main menu">
         <button class="btn primary" id="menu-play" type="button">Play</button>
         <button class="btn ghost" id="menu-garage" type="button">Garage</button>
         <button class="btn ghost" id="menu-settings" type="button">Settings</button>
+        <button class="btn ghost small menu-install" id="menu-install" type="button">Save LongDrive</button>
       </nav>
       <div class="np-chip" data-np><span class="np-note" aria-hidden="true">♪</span><span class="np-chip-title">—</span><button class="np-chip-skip" type="button" data-np-skip aria-label="Next song">›</button></div>
     </section>
@@ -77,6 +79,7 @@ export function createHud(root, handlers) {
       <button class="btn primary" id="btn-resume" type="button">Resume</button>
       <button class="btn ghost" id="btn-restart-pause" type="button">Restart</button>
       <button class="btn ghost small" id="btn-sound-pause" type="button">Sound</button>
+      <button class="btn ghost small" id="btn-menu-pause" type="button">Back to Menu</button>
       <div class="np-chip" data-np><span class="np-note" aria-hidden="true">♪</span><span class="np-chip-title">—</span><button class="np-chip-skip" type="button" data-np-skip aria-label="Next song">›</button></div>
       <p class="pad-hint">✕ / A or MENU to resume · D-pad to choose</p>
       <p class="credit">LongDrive · TAMANY.TECH</p>
@@ -93,13 +96,27 @@ export function createHud(root, handlers) {
       </dl>
       <p class="unlock" id="over-unlock"></p>
       <p class="career" id="over-career"></p>
+      <p class="save-line" id="over-save" aria-live="polite"></p>
       <button class="btn primary" id="btn-restart" type="button">Restart</button>
       <button class="btn ghost small" id="btn-menu-over" type="button">Menu</button>
       <p class="pad-hint">Press ✕ / A to restart</p>
     </section>
 
-    <section class="screen dim" id="scr-sound" data-ui aria-label="Sound settings">
-      <p class="eyebrow">SOUND</p>
+    <section class="screen dim" id="scr-confirm" data-ui role="alertdialog" aria-labelledby="cf-title">
+      <p class="cf-title" id="cf-title">Leave this run?</p>
+      <p class="cf-text" id="cf-text"></p>
+      <button class="btn primary" id="cf-no" type="button">Stay</button>
+      <button class="btn ghost" id="cf-yes" type="button">Leave</button>
+    </section>
+
+    <section class="screen dim" id="scr-sound" data-ui data-scroll aria-label="Settings">
+      <p class="eyebrow">SETTINGS</p>
+      <div class="np-card pl-card" id="pl-card">
+        <p class="np-label">DRIVER</p>
+        <p class="np-title" id="pl-name">—</p>
+        <p class="np-meta"><span id="pl-status"></span></p>
+        <button class="btn ghost small" id="pl-change" type="button">Change name</button>
+      </div>
       <div class="np-card" id="np-card">
         <p class="np-label">NOW PLAYING</p>
         <p class="np-title" id="np-title">—</p>
@@ -119,6 +136,13 @@ export function createHud(root, handlers) {
         <button class="btn ghost small" id="snd-sfxon" type="button" aria-pressed="true">Effects on</button>
         <button class="btn ghost small" id="snd-mute" type="button" aria-pressed="false">Mute all</button>
       </div>
+      <p class="eyebrow snd-check">PROGRESS</p>
+      <div class="snd-pair">
+        <button class="btn ghost small" id="pg-export" type="button">Export</button>
+        <button class="btn ghost small" id="pg-restore" type="button">Restore</button>
+      </div>
+      <p class="snd-note" id="pg-note">Progress saves on this device automatically. Export keeps a copy as a file — Restore brings it back, on this or a new phone.</p>
+      <input id="pg-file" type="file" accept="application/json,.json" hidden>
       <button class="btn primary small snd-done" id="snd-done" type="button">Done</button>
       <p class="eyebrow snd-check">SOUND CHECK</p>
       <div class="snd-tests">
@@ -143,6 +167,8 @@ export function createHud(root, handlers) {
     startCareer: $('start-career'), overUnlock: $('over-unlock'), overCareer: $('over-career'),
     start: $('scr-start'), cta: $('start-cta'), pauseScr: $('scr-pause'), over: $('scr-over'),
     sound: $('hud-sound'), soundScr: $('scr-sound'), mute: $('snd-mute'), sfxOn: $('snd-sfxon'),
+    plName: $('pl-name'), plStatus: $('pl-status'), driverLine: $('driver-line'), overSave: $('over-save'),
+    confirm: $('scr-confirm'), cfTitle: $('cf-title'), cfText: $('cf-text'), cfYes: $('cf-yes'), cfNo: $('cf-no'), menuInstall: $('menu-install'),
     npTitle: $('np-title'), npProg: $('np-prog'), npTime: $('np-time'), npNext: $('np-next'), npOnOff: $('np-onoff'), npSkip: $('np-skip'),
     overScore: $('over-score'), overNew: $('over-new'), overBest: $('over-best'), overNear: $('over-near'), overCombo: $('over-combo'),
   };
@@ -165,6 +191,29 @@ export function createHud(root, handlers) {
   $('menu-play').addEventListener('click', () => handlers.onPlay && handlers.onPlay());
   $('menu-garage').addEventListener('click', () => handlers.onGarage && handlers.onGarage());
   $('menu-settings').addEventListener('click', () => openSound(true));
+  $('menu-install').addEventListener('click', () => handlers.onInstall && handlers.onInstall());
+  $('btn-menu-pause').addEventListener('click', () => handlers.onMenuPause && handlers.onMenuPause());
+  $('pl-change').addEventListener('click', () => handlers.onChangeName && handlers.onChangeName());
+  $('pg-export').addEventListener('click', () => handlers.onExport && handlers.onExport());
+  $('pg-restore').addEventListener('click', () => $('pg-file').click());
+  $('pg-file').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f && handlers.onRestoreFile) handlers.onRestoreFile(f);
+  });
+  // Small yes/no dialog (Leave this run? / Restore progress?)
+  let confirmCb = null;
+  const answer = (yes) => {
+    if (!confirmCb) return;
+    const cb = confirmCb;
+    confirmCb = null;
+    show(el.confirm, false);
+    root.classList.remove('confirm-open');
+    hud.padClear();
+    cb(yes);
+  };
+  el.cfYes.addEventListener('click', () => answer(true));
+  el.cfNo.addEventListener('click', () => answer(false));
   // Sound settings
   let soundOpen = false;
   let curState = 'boot';
@@ -244,6 +293,7 @@ export function createHud(root, handlers) {
       curState = state;
       hud.padClear();
       if (soundOpen && state === 'playing') openSound(false);
+      if (confirmCb && state !== 'paused') answer(false);
       show(el.sound, !soundOpen && state === 'gameOver');
       show(el.start, state === 'ready');
       show(el.pauseScr, state === 'paused');
@@ -337,6 +387,33 @@ export function createHud(root, handlers) {
     },
 
     get soundOpen() { return soundOpen; },
+    /** A yes/no question over the current screen. cb(true|false). */
+    ask({ title, text = '', yes, no }, cb) {
+      el.cfTitle.textContent = title;
+      el.cfText.textContent = text;
+      el.cfYes.textContent = yes;
+      el.cfNo.textContent = no;
+      confirmCb = cb;
+      hud.padClear();
+      show(el.confirm, true);
+      root.classList.add('confirm-open');
+    },
+    get confirmOpen() { return !!confirmCb; },
+    /** ○/B, Esc: the safe answer. */
+    confirmBack() { answer(false); },
+    /** Driver name + how it is held, in the menu and Settings. */
+    setPlayer(handle, statusText) {
+      el.plName.textContent = handle || '—';
+      el.plStatus.textContent = statusText || '';
+      el.driverLine.textContent = handle ? `DRIVER · ${handle}` : '';
+    },
+    setInstallButton(on) { el.menuInstall.hidden = !on; },
+    /** Game over: Saving… / Progress saved / Unable to save (only after the write is verified). */
+    setSaveLine(st) {
+      const t = st === 'saving' ? 'Saving…' : st === 'saved' ? 'Progress saved' : st === 'failed' ? 'Unable to save — progress on this device may not be kept' : '';
+      el.overSave.textContent = t;
+      el.overSave.dataset.state = st || '';
+    },
     /** The Garage covers the start screen while it is open. */
     setGarage(on) {
       root.classList.toggle('garage-open', on);
@@ -349,9 +426,10 @@ export function createHud(root, handlers) {
     // (and sliders) of whatever screen is on top; ✕/A presses it.
     padFocusables() {
       const gar = root.querySelector('#scr-garage.on');
-      const layer = soundOpen ? el.soundScr : gar || root.querySelector('.screen.on:not(#scr-sound)');
+      const top = root.querySelector('#scr-confirm.on') || root.querySelector('#scr-install.on') || root.querySelector('#scr-welcome.on');
+      const layer = top || (soundOpen ? el.soundScr : gar || root.querySelector('.screen.on:not(#scr-sound)'));
       const list = layer ? [...layer.querySelectorAll('button, input[type=range]')] : [];
-      if (!soundOpen && !gar && el.sound.classList.contains('on')) list.push(el.sound);
+      if (!top && !soundOpen && !gar && el.sound.classList.contains('on')) list.push(el.sound);
       return list.filter((n) => n.offsetParent !== null && getComputedStyle(n).visibility !== 'hidden');
     },
     padFocused() {

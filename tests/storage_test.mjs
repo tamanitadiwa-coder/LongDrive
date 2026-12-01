@@ -1,4 +1,5 @@
-// Save data + Garage progression (Node, no browser): migration from v1,
+// Save data + Garage progression (Node, no browser — localStorage layer only;
+// the IndexedDB history is tested in the browser by tests/test_saves.py): migration from v1,
 // cumulative distance, unlocks, selection/paint persistence, failure safety.
 import { CONFIG, GARAGE } from '../js/config.js';
 import { createStorage } from '../js/core/storage.js';
@@ -43,7 +44,7 @@ const V1 = {
   check('credited distance unlocks what it reaches (52 km → Veloce at 20 km)', fresh.join() === 'veloce' && d.garage.owned.veloce, fresh.join());
   // reopening: no second migration, .v1 not overwritten
   const s2 = open();
-  check('second launch: already v2, nothing migrated again, progress identical', s2.migratedFrom === null && s2.data.career.distance === est && s2.data.garage.owned.veloce);
+  check('second launch: already current, nothing migrated again, progress identical', s2.migratedFrom === null && s2.data.career.distance === est && s2.data.garage.owned.veloce);
 }
 
 // ---------- 2. Corrupt / unreadable save: original preserved ----------
@@ -115,6 +116,73 @@ const V1 = {
   shim({ [KEY]: JSON.stringify(main), [KEY + '.bak']: JSON.stringify(bak) });
   const s = open();
   check('main + backup: distance and unlocks take the higher of the two', s.data.career.distance === 30000 && s.data.garage.owned.veloce);
+}
+
+// ---------- 5. v0.5.1: integrity, identity, records, abandoned runs, export/restore ----------
+import { checksum } from '../js/core/storage.js';
+{
+  // a real v0.5.0 (schema 2) save, as on players' phones today
+  const V2 = { ...V1, version: 2, career: { ...V1.career, distance: 64000, distanceEstimated: true },
+    garage: { selected: 'veloce', owned: { coupe: true, veloce: true }, paint: { coupe: 'white', veloce: 'midnight' } } };
+  const m = shim({ [KEY]: JSON.stringify(V2), [KEY + '.bak']: JSON.stringify(V2) });
+  const s = open();
+  check('v2 → v3: everything kept (best, distance, unlocks, selection, paint)', !s.loadError && s.migratedFrom === 2 && s.data.best === 4321
+    && s.data.career.distance === 64000 && s.data.garage.owned.veloce && s.data.garage.selected === 'veloce' && s.data.garage.paint.veloce === 'midnight');
+  check('v2 → v3: no identity yet (the game will ask for a handle), records start at 0', s.data.player.status === 'none' && s.data.player.handle === '' && s.data.records.bestDistance === 0);
+  check('v2 → v3: untouched v2 original kept under .v2', m.get(KEY + '.v2') === JSON.stringify(V2));
+  s.setPlayer({ id: 'dev-1234567890abcdef', handle: 'Night_Rider', norm: 'nightrider', status: 'local', since: 1 });
+  const raw = m.get(KEY);
+  check('saved text carries a checksum of itself', /,"_sum":"[0-9a-f]{8}"\}$/.test(raw) && checksum(raw.replace(/,"_sum":"[0-9a-f]{8}"\}$/, '}')) === raw.slice(-10, -2));
+  check('backup copy identical to the main copy', m.get(KEY + '.bak') === raw);
+  const s2 = open();
+  check('identity persists across launches (attached to the same save)', s2.data.player.handle === 'Night_Rider' && s2.data.player.status === 'local' && s2.data.career.distance === 64000);
+  // damaged main copy (bit flipped inside, JSON still valid) → ignored, backup used
+  m.set(KEY, raw.replace('"best":4321', '"best":9999'));
+  const s3 = open();
+  check('a damaged copy (checksum mismatch) is never loaded; the good backup is', s3.data.best === 4321 && s3.restoredFromBackup && !!s3.loadError, s3.loadError);
+  check('…and the damaged text is parked, not destroyed', m.get(KEY + '.unreadable').includes('"best":9999'));
+  // interrupted write: text cut off half way
+  m.set(KEY, raw.slice(0, raw.length >> 1));
+  const s4 = open();
+  check('interrupted write (half a file) → backup restores everything', s4.data.player.handle === 'Night_Rider' && s4.data.best === 4321);
+  // records + abandoned runs
+  s4.recordRun(500, { runId: 'r-a', distance: 1200, nearMisses: 7, bestCombo: 3 });
+  s4.recordRun(300, { runId: 'r-b', distance: 800, nearMisses: 2 });
+  check('personal records: longest run and most near misses', s4.data.records.bestDistance === 1200 && s4.data.records.bestNearMisses === 7);
+  const runs0 = s4.data.stats.runs, best0 = s4.data.best, score0 = s4.data.career.score, dist0 = s4.data.career.distance;
+  check('left run: distance counts, but not as a finished run (no run, score or best)', s4.recordAbandoned({ runId: 'left-1', distance: 950 })
+    && s4.data.career.distance === dist0 + 950 && s4.data.stats.runs === runs0 && s4.data.best === best0 && s4.data.career.score === score0 && s4.data.stats.abandoned === 1);
+  check('…credited once only', !s4.recordAbandoned({ runId: 'left-1', distance: 950 }) && s4.data.career.distance === dist0 + 950);
+  // export → wipe → restore on a "new phone"
+  m.set('longdrive.audio', '{"sfx":0.4,"music":0,"muted":true}');
+  const file = JSON.stringify(s4.exportBundle());
+  const m2 = shim();
+  const fresh = open();
+  check('new device starts empty', fresh.data.best === 0 && !fresh.data.player.handle);
+  const res = fresh.importBundle(file);
+  check('restore from an exported file brings back identity, records and progress', res.ok && fresh.data.player.handle === 'Night_Rider' && fresh.data.best === 4321
+    && fresh.data.career.distance === dist0 + 950 && fresh.data.garage.owned.veloce && fresh.data.records.bestDistance === 1200, res.message);
+  check('…restored sound settings too', m2.get('longdrive.audio') === '{"sfx":0.4,"music":0,"muted":true}');
+  check('…and the progress it replaced is kept under .before-restore', !!m2.get(KEY + '.before-restore'));
+  check('…survives a relaunch', open().data.player.handle === 'Night_Rider');
+  const tampered = JSON.parse(file); tampered.save = tampered.save.replace('"best":4321', '"best":99999');
+  const r2 = fresh.importBundle(JSON.stringify(tampered));
+  check('a damaged or edited file is refused and changes nothing', !r2.ok && fresh.data.best === 4321, r2.message);
+  check('a file that is not LongDrive progress is refused', !fresh.importBundle('{"hello":1}').ok && !fresh.importBundle('not json').ok);
+  // storage failure: full / blocked storage
+  const real = globalThis.localStorage.setItem;
+  const states = [];
+  fresh.onStatus((st) => states.push(st));
+  globalThis.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  const okNow = fresh.recordRun(10, { runId: 'r-full', distance: 10 });
+  await fresh.flush();
+  check('storage full: the save reports failure (never "saved")', okNow && states.at(-1) === 'failed' && !states.includes('saved'), states.join(','));
+  check('…and the previous good copy on disk is untouched', open.length >= 0 && JSON.parse(m2.get(KEY).replace(/,"_sum":"[0-9a-f]{8}"\}$/, '}')).best === 4321);
+  globalThis.localStorage.setItem = real;
+  states.length = 0;
+  fresh.recordRun(10, { runId: 'r-ok', distance: 10 });
+  await fresh.flush();
+  check('storage back: next save verified → "saved"', states.at(-1) === 'saved', states.join(','));
 }
 
 const bad = results.filter((r) => !r).length;

@@ -3,10 +3,9 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.6 (v0.5.0): launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
+**Status:** v0.5.1: driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
-- Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
 
 ## The game
 
@@ -100,6 +99,33 @@ A good run is roughly 2–4 km, so the final car is a long-term goal. **Balance:
 - **Gameplay sprites:** about 20 KB each.
 - **Offline:** everything is cached for offline play when the app is installed. Regenerate with `python tools/render-vehicles.py --garage`.
 
+## Driver names (v0.5.1)
+
+Every player confirms a driver name before the menu opens (3–16 letters,
+digits, `. _ -`; rules in `js/core/handle-rules.js`). Names are unique
+ignoring case and separators (`NightRider` = `night_rider`).
+
+- **Today (no registry deployed):** the name is kept on the device with the
+  progress, and the game says plainly that it is not reserved online yet.
+- **With the registry** (`backend/handles`, Cloudflare Worker + D1, free
+  plan): names are reserved by the database's UNIQUE constraint; a name
+  chosen offline is registered automatically when the game is next online.
+  Deploy steps: [`backend/handles/README.md`](backend/handles/README.md), then
+  set `CONFIG.online.handleApi`.
+- Change it any time: Settings → Change name. Controller players can use
+  "Suggest a name" — no typing needed.
+
+## Saving (v0.5.1)
+
+Progress saves on the device automatically after every run, unlock, paint
+and name change — never only on exit. Each save is written to localStorage
+(main + backup, read back) and to an IndexedDB history of the last 6 saves,
+each with a checksum. Damaged or half-written copies are ignored; values that
+only grow take the highest valid copy; nothing is ever silently reset (an
+unreadable save is parked under `longdrive.save.unreadable`). Settings →
+Progress → Export / Restore moves progress between phones as a file. There is
+no cloud save yet.
+
 ## Vehicles (Stage 2.2)
 
 Every vehicle is a real 3D model (body, cabin, glass, mirrors, bumpers, lights, tyres) rendered ahead of time by `tools/render-vehicles.py` from the game camera's own angle (49° above the road). That's why you see roofs, rear faces, gloss and true shadows instead of flat drawings.
@@ -155,9 +181,14 @@ python -m http.server 8000
 Open <http://localhost:8000/?debug=1>.
 
 - On localhost the service worker is **off**, so your edits always show. Add `&sw=1` to test it.
-- To test on an iPhone on the same Wi-Fi, open `http://<PC-IP>:8000/?debug=1`. Offline mode only works over HTTPS, so test it on GitHub Pages.
+- To test on an iPhone on the same Wi-Fi, open `http://<PC-IP>:8000/?debug=tamany-dev`. Offline mode only works over HTTPS, so test it on GitHub Pages.
 
-## Debug mode (`?debug=1`)
+## Debug mode (developers only)
+
+Never shown to players. On `localhost` use `?debug=1`. Anywhere else (the
+published site, a phone on your Wi-Fi) `?debug=1` is ignored; use
+`?debug=tamany-dev` in a normal browser tab. It never turns on in the Home
+Screen app. See `js/core/debug.js`.
 
 The overlay shows:
 

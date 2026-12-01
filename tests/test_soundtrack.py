@@ -12,7 +12,7 @@ results = []
 def check(name, ok, detail=''):
     results.append(bool(ok)); print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if detail else ''))
 
-NO_SPLASH = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true"
+NO_SPLASH = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"
 ADD_CAR = """((type, laneOff, dz, v) => { const g = LongDrive.game; const l = Math.max(0, Math.min(2, g.player.lane + laneOff)); const id = Math.random();
   const r = g.assets.vehicles[type].body; g.traffic.cars.push({ id, type, color: 'red', lane: l, lat: (l - 1) * 3.6, len: r.l, w: r.w,
   z: g.dist + dz, prevZ: g.dist + dz, v, threat: false, close: false, passed: false }); return id; })"""
@@ -21,7 +21,7 @@ IDS = ['long-drive', 'ghost-mode', 'after-dark']
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(**LAUNCH)
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
         await page.add_init_script(NO_SPLASH)
@@ -42,6 +42,7 @@ async def main():
 
         # 1. open
         d = await M()
+        bag0 = (await ev("JSON.parse(localStorage.getItem('longdrive.music') || '{}')")).get('bag', [])  # songs left in the current bag
         check('1 open: no music before the first tap (autoplay rules), nothing downloaded yet', not d['started'] and d['elementsPlaying'] == 0 and not music_reqs)
         await page.click('#menu-settings'); await page.click('#snd-done')   # first gesture: on the menu, not a run
         await page.wait_for_timeout(2500)
@@ -131,8 +132,11 @@ async def main():
             await page.wait_for_timeout(2900)
         d = await M()
         seq = d['startedTracks']
-        bags = [seq[0:3], seq[3:6]]
-        check('11 shuffle bag: every song plays once before any repeats', all(sorted(bg) == sorted(IDS) for bg in bags), ' → '.join(seq))
+        # the session continues the saved bag (an earlier launch may have played part of it), then full bags of three
+        k = len(bag0) if bag0 else 0
+        bags = [seq[k:k + 3], seq[k + 3:k + 6]] if k else [seq[0:3], seq[3:6]]
+        check('11 shuffle bag: every song plays once before any repeats', (not k or sorted(seq[:k]) == sorted(bag0)) and all(sorted(bg) == sorted(IDS) for bg in bags if len(bg) == 3) and len(bags[0]) == 3,
+              f"saved bag {bag0} · " + ' → '.join(seq))
         check('…and a song never follows itself', all(a != b for a, b in zip(seq, seq[1:])))
         check('…songs end into the next with a crossfade (no gap, no silence)', d['crossfades'] >= 5 and d['playing'], f"{d['crossfades']} crossfades")
 

@@ -42,6 +42,8 @@ const KEYMAP = Object.freeze({
   KeyP: INTENT.PAUSE,
   ShiftLeft: INTENT.GHOST,
   ShiftRight: INTENT.GHOST,
+  ArrowUp: INTENT.NAV_UP,     // menus: move the highlight (like the D-pad)
+  ArrowDown: INTENT.NAV_DOWN,
 });
 
 // Event timestamps should share performance.now()'s clock; guard against
@@ -148,6 +150,8 @@ export function createInput(target, cfg) {
 
   function onKeyDown(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return; // leave browser shortcuts alone
+    const tgt = e.target;
+    if (tgt && (tgt.tagName === 'INPUT' && tgt.type !== 'range' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return; // typing a name
     const intent = KEYMAP[e.code];
     if (!intent) return;
     e.preventDefault(); // stop arrows/space scrolling the page
@@ -163,7 +167,12 @@ export function createInput(target, cfg) {
 
   const block = (e) => e.preventDefault();
   // Non-passive so preventDefault actually stops Safari scrolling/bouncing.
-  document.addEventListener('touchmove', block, { passive: false });
+  // Panels marked data-scroll (Settings) may scroll vertically.
+  document.addEventListener('touchmove', (e) => {
+    const sc = e.target && e.target.closest && e.target.closest('[data-scroll]');
+    if (sc && sc.scrollHeight > sc.clientHeight) return;
+    e.preventDefault();
+  }, { passive: false });
   // Safari-only pinch gesture events.
   document.addEventListener('gesturestart', block);
   document.addEventListener('gesturechange', block);

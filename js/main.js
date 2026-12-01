@@ -17,6 +17,9 @@ import { loadAssets } from './game/assets.js';
 import { createGame } from './game/game.js';
 import { createHud } from './ui/hud.js';
 import { createGarage } from './ui/garage.js';
+import { createIdentity } from './core/identity.js';
+import { createWelcome } from './ui/welcome.js';
+import { createInstallHelp } from './ui/install.js';
 import { capacityFor, nextUnlock } from './game/progression.js';
 
 const stage = document.getElementById('stage');
@@ -28,6 +31,10 @@ const input = createInput(stage, CONFIG.input);
 const storage = createStorage({ ...CONFIG.storage, maxGhostCapacity: CONFIG.ghost.maxCapacity, garage: GARAGE });
 const params = new URLSearchParams(location.search);
 const audio = createAudio({ version: CONFIG.version, music: CONFIG.music, mix: CONFIG.mix });
+// Online name registry address. Tests may point it at a local registry (localhost only).
+const isLocalHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const ONLINE = { ...CONFIG.online, handleApi: (isLocalHost && window.__LONGDRIVE_HANDLE_API__) || CONFIG.online.handleApi };
+const identity = createIdentity({ storage, cfg: ONLINE });
 
 let game = null; // created once the art is ready
 let swStatus = 'pending';
@@ -56,9 +63,126 @@ const hud = createHud(document.getElementById('ui'), {
     }
   },
   onTest: (kind) => { audio.test(kind).then(() => hud.setDiag(audio.diagnostics())); },
-  onPlay: () => { if (game && state.is(STATES.READY) && !splashOpen) state.go(STATES.PLAYING); },
-  onGarage: () => openGarage(true),
+  onPlay: () => { if (game && state.is(STATES.READY) && !splashOpen && !identity.needsHandle) state.go(STATES.PLAYING); },
+  onGarage: () => { if (!identity.needsHandle) openGarage(true); },
   onMenu: () => { if (state.is(STATES.GAME_OVER)) state.go(STATES.READY); },
+  onMenuPause: () => askLeave(),
+  onInstall: () => { if (state.is(STATES.READY)) install.open(); },
+  onChangeName: () => { hud.openSound(false); reopenSettings = true; welcome.open('change'); },
+  onExport: () => exportProgress(),
+  onRestoreFile: (f) => restoreProgress(f),
+});
+
+// ---------- Player name (first launch, Settings → Change name) ----------
+let reopenSettings = false;
+const welcome = createWelcome(document.getElementById('ui'), {
+  identity,
+  onUi: (k) => audio.ui(k),
+  onDone: (done) => {
+    refreshPlayer();
+    if (done) hud.toast(identity.player.status === 'verified' ? `Driver · ${identity.player.handle}` : `Driver · ${identity.player.handle} · saved on this device`);
+    if (reopenSettings) { reopenSettings = false; hud.openSound(true); }
+    showMenuIfReady();
+  },
+});
+function refreshPlayer() { hud.setPlayer(identity.player.handle, identity.describe()); }
+refreshPlayer();
+/** The menu stays covered until the player has a name. */
+function showMenuIfReady() {
+  if (!game || splashOpen || !state.is(STATES.READY)) return;
+  // automated tests of OTHER features skip the name screen (localhost only)
+  if (identity.needsHandle && isLocalHost && window.__LONGDRIVE_TEST_PLAYER__) { identity.keepPending(window.__LONGDRIVE_TEST_PLAYER__); refreshPlayer(); return; }
+  if (identity.needsHandle && !welcome.isOpen) welcome.open('first');
+}
+// A name chosen offline is registered as soon as the game is online again.
+async function syncName() {
+  const r = await identity.syncPending();
+  if (r === 'verified') { refreshPlayer(); hud.toast(`Name reserved · ${identity.player.handle}`); }
+  if (r === 'taken') {
+    refreshPlayer();
+    hud.toast('Someone reserved your name first — please pick another');
+    if (state.is(STATES.READY) && !welcome.isOpen) { reopenSettings = false; welcome.open('change'); }
+  }
+}
+window.addEventListener('online', syncName);
+
+// ---------- Save LongDrive (Home Screen help) ----------
+const install = createInstallHelp(document.getElementById('ui'), {
+  getOfflineReady: () => (swStatus === 'active' && !!(navigator.serviceWorker && navigator.serviceWorker.controller)) ? true
+    : swStatus === 'installing' || swStatus === 'pending' ? false : null,
+  onClose: () => hud.padClear(),
+});
+hud.setInstallButton(install.worthShowing);
+
+// ---------- Pause → Back to Menu ----------
+/** Distance driven in a run that is left (not crashed) still counts towards the garage. */
+function creditLeftRun() {
+  if (!game || game.mode !== 'run' || !game.runStamp) return;
+  const credited = storage.recordAbandoned({ runId: game.runStamp, distance: Math.max(0, Math.floor(game.dist - game.runStartDist)) });
+  if (credited) {
+    const fresh = storage.unlockByDistance().map((id) => carById(id).name);
+    if (fresh.length) hud.toast(`New car unlocked · ${fresh.join(' · ')}`);
+  }
+}
+function askLeave() {
+  if (!state.is(STATES.PAUSED)) return;
+  hud.ask({ title: 'Leave this run?', text: 'Distance driven still counts towards your garage. The score won’t be recorded.', yes: 'Leave', no: 'Stay' }, (yes) => {
+    if (!yes || !state.is(STATES.PAUSED)) return;
+    creditLeftRun();
+    state.go(STATES.READY);
+    hud.setCareer(careerLine(syncCapacity()));
+  });
+}
+
+// ---------- Progress export / restore ----------
+function exportProgress() {
+  const bundle = storage.exportBundle();
+  const name = `LongDrive-progress-${(bundle.handle || 'driver').replace(/[^A-Za-z0-9._-]/g, '')}-${new Date().toISOString().slice(0, 10)}.json`;
+  const blob = new Blob([JSON.stringify(bundle, null, 1)], { type: 'application/json' });
+  let file = null;
+  try { file = new File([blob], name, { type: 'application/json' }); } catch (_) {}
+  // iPhone / Android: the share sheet offers "Save to Files"; elsewhere a normal download.
+  if (file && navigator.canShare && navigator.canShare({ files: [file] }) && /iP(hone|od|ad)|Android/.test(navigator.userAgent)) {
+    navigator.share({ files: [file], title: 'LongDrive progress' }).then(() => hud.toast('Progress file ready'), () => {});
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  hud.toast('Progress file saved');
+}
+function restoreProgress(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    let peek = null;
+    try { peek = JSON.parse(String(reader.result)); } catch (_) {}
+    if (!peek || peek.app !== 'LongDrive') { hud.toast('That file isn’t LongDrive progress'); return; }
+    hud.ask({
+      title: 'Restore this progress?',
+      text: `${peek.handle ? peek.handle + ' · ' : ''}saved ${String(peek.exportedAt || '').slice(0, 10)}. It replaces the progress on this device (a copy of the current progress is kept).`,
+      yes: 'Restore', no: 'Cancel',
+    }, (yes) => {
+      if (!yes) return;
+      const r = storage.importBundle(String(reader.result));
+      hud.toast(r.message);
+      if (r.ok) setTimeout(() => location.reload(), 900); // start fresh with the restored progress
+    });
+  };
+  reader.onerror = () => hud.toast('That file couldn’t be read');
+  reader.readAsText(file);
+}
+
+// ---------- Save feedback (no permanent indicator) ----------
+let lastFailToast = 0;
+storage.onStatus((st) => {
+  if (state.is(STATES.GAME_OVER)) hud.setSaveLine(st);
+  if (st === 'failed' && performance.now() - lastFailToast > 30000) {
+    lastFailToast = performance.now();
+    hud.toast('Unable to save progress on this device');
+  }
 });
 let diagTimer = 0;
 hud.setSound(audio.settings);
@@ -149,7 +273,7 @@ hud.setState(STATES.BOOT);
 
 function restart() {
   if (!game) return;
-  if (state.is(STATES.PAUSED)) state.go(STATES.READY);
+  if (state.is(STATES.PAUSED)) { creditLeftRun(); state.go(STATES.READY); }
   if (state.is(STATES.READY) || state.is(STATES.GAME_OVER)) state.go(STATES.PLAYING);
 }
 
@@ -205,6 +329,7 @@ function endSplash() {
     return;
   }
   splashOpen = false;
+  setTimeout(showMenuIfReady, QUICK ? 0 : 800); // first launch: the name screen follows the opening
   splash.classList.add('done'); // loading line fills…
   setTimeout(() => {
     splash.classList.add('out'); // …then the opening fades into the menu
@@ -225,6 +350,23 @@ const NAV = { [INTENT.NAV_UP]: 'up', [INTENT.NAV_DOWN]: 'down', [INTENT.NAV_LEFT
 
 function handleAction(a) {
   if (!game || splashOpen) return; // nothing starts behind the opening
+  // Keyboard: Enter/Space on a focused button (Tab) or the highlight presses it.
+  if (a.type === INTENT.CONFIRM && a.source === 'key') {
+    if (hud.padFocused()) { hud.padActivate(); return; }
+    const f = document.activeElement;
+    if (f && f.tagName === 'BUTTON' && hud.padFocusables().includes(f)) { f.click(); return; } // only buttons of the screen on top
+  }
+  // Overlays first: yes/no dialog, Save LongDrive, driver name.
+  if (hud.confirmOpen || install.isOpen || welcome.isOpen) {
+    if (NAV[a.type]) { hud.padNav(NAV[a.type]); return; }
+    if (a.type === INTENT.CONFIRM && (a.source === 'pad' || a.source === 'key')) { hud.padActivate(); return; }
+    if (a.type === INTENT.BACK || a.type === INTENT.PAUSE) {
+      if (hud.confirmOpen) hud.confirmBack();
+      else if (install.isOpen) install.close();
+      else welcome.back();
+    }
+    return;
+  }
   if (garage.open) {
     // Garage: ←/→ browse (unless a control is highlighted), ↑/↓ highlight,
     // ✕/A/Enter press the highlight or Select/Drive, ○/B/Esc back to the menu.
@@ -258,7 +400,7 @@ function handleAction(a) {
   }
   switch (state.current) {
     case STATES.READY:
-      if (a.type === INTENT.CONFIRM) state.go(STATES.PLAYING);
+      if (a.type === INTENT.CONFIRM && !identity.needsHandle) state.go(STATES.PLAYING);
       break;
     case STATES.PLAYING:
       if (a.type === INTENT.PAUSE && game.mode === 'run') state.go(STATES.PAUSED);
@@ -288,6 +430,8 @@ state.onChange((next, prev) => {
   else if (next === STATES.PLAYING) { audio.ui('start'); audio.runStart(); }
   if (next === STATES.PAUSED) audio.pause();
   if (next === STATES.READY && prev === STATES.PAUSED) audio.stopRun();
+  if (next === STATES.GAME_OVER) hud.setSaveLine(storage.status.state === 'saved' && Date.now() - storage.status.lastSaved > 5000 ? '' : storage.status.state);
+  if (next === STATES.READY) { refreshPlayer(); hud.setInstallButton(install.worthShowing); setTimeout(showMenuIfReady, 0); }
   if (next === STATES.GAME_OVER) audio.gameOver({ newBest: !!(lastResult && lastResult.isNew && !lastResult.duplicate), newCar: !!(lastResult && lastResult.newCars && lastResult.newCars.length) });
   if (next === STATES.READY && prev === STATES.GAME_OVER) audio.menuMood();
   if (next === STATES.READY && game) game.attract(7);
@@ -371,7 +515,7 @@ const debug = isDebugEnabled()
   : null;
 
 if (debug) {
-  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, get game() { return game; }, get lastResult() { return lastResult; } };
+  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, identity, welcome, install, get game() { return game; }, get lastResult() { return lastResult; } };
 }
 
 // ---------- Lifecycle ----------
@@ -475,13 +619,20 @@ async function boot() {
     game.resize(renderer.ctx, renderer.view.width, renderer.view.height);
     renderer.onResize((v) => game.resize(renderer.ctx, v.width, v.height));
     game.attract(7);
+    // the save history (IndexedDB) may hold newer progress than the quick copy: check it first
+    await Promise.race([storage.ready, new Promise((r) => setTimeout(r, 2000))]);
+    if (storage.restoredFrom) hud.toast('Your progress was recovered from a backup');
+    refreshPlayer();
     storage.unlockByDistance(); // e.g. migrated distance already past a threshold
     await applyCar();           // the selected car + paint from the garage
     state.go(STATES.READY);
     hud.ready();
-    if (storage.loadError) hud.toast('Saved progress could not be read — a copy was kept');
+    if (storage.loadError && !storage.restoredFrom) hud.toast('Saved progress couldn’t be read — a copy was kept. Settings → Restore can bring back an exported file.');
     assetsReady = true;
     endSplash();
+    if (!splash) showMenuIfReady();
+    audio.autostart();          // music fades in now if the browser allows it; otherwise on the first tap
+    syncName();
   } catch (err) {
     const show = window.__LONGDRIVE_SHOW__;
     if (splash) splash.remove(); // never hide an error behind the opening

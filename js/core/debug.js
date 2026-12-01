@@ -1,5 +1,13 @@
-// LongDrive — debug overlay. Loaded only with ?debug=1
-// (add &hitbox=1 to outline collision boxes, &seed=N for a repeatable run).
+// LongDrive — debug overlay. DEVELOPERS ONLY — never part of the public game.
+//
+// When it turns on:
+//   • local development (localhost / 127.0.0.1): ?debug=1
+//   • the published site: ?debug=<DEV_KEY> (below) in a normal browser tab.
+//     ?debug=1 does nothing there, so a shared or bookmarked link can't
+//     expose it, and it NEVER runs in the Home Screen app (iOS remembers the
+//     address a game was installed from — a debug link must not become a
+//     player's permanent app).
+// Add &hitbox=1 to outline collision boxes, &seed=N for a repeatable run.
 //
 // Shows live timing, screen, input, game and storage information so the
 // game can be checked on an iPhone without a Mac. It draws nothing on the
@@ -7,9 +15,16 @@
 
 import { CONFIG } from '../config.js';
 
-export function isDebugEnabled() {
+const DEV_KEY = 'tamany-dev'; // not a secret: it only shows timing/state numbers, but it is never typed by accident
+
+export function isDebugEnabled(loc = location, nav = navigator, mm = window.matchMedia) {
   try {
-    return new URLSearchParams(location.search).get('debug') === '1';
+    const v = new URLSearchParams(loc.search).get('debug');
+    if (!v) return false;
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(loc.hostname);
+    if (local) return v === '1' || v === DEV_KEY;
+    const standalone = nav.standalone === true || (mm && mm('(display-mode: standalone)').matches);
+    return v === DEV_KEY && !standalone;
   } catch (_) {
     return false;
   }

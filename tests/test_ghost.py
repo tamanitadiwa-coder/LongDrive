@@ -6,7 +6,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE
-SEEN = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true"
+SEEN = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"
 results = []
 def check(name, ok, detail=''):
     results.append(bool(ok)); print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if detail else ''))
@@ -25,7 +25,7 @@ CRASH_CAR = """(() => { const g = LongDrive.game; g.traffic.cars.push({ id: Math
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(**LAUNCH)
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
         await page.add_init_script(SEEN); await page.add_init_script(FAKE_PAD)
@@ -125,7 +125,7 @@ async def main():
         await ctx.close()
 
         # ---------- storage progression + persistence ----------
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
         await page.add_init_script(SEEN)
@@ -159,19 +159,23 @@ async def main():
         sc = await ev('LongDrive.storage.data.career.score')
         await page.wait_for_timeout(800); await page.reload(); await page.wait_for_timeout(1500)
         check('reloading mid-run adds nothing to career', await ev('LongDrive.storage.data.career.score') == sc)
-        await ev("(() => { const d = JSON.parse(localStorage.getItem('longdrive.save')); d.career.score = 29950; localStorage.setItem('longdrive.save', JSON.stringify(d)); localStorage.setItem('longdrive.save.bak', JSON.stringify(d)); })()")
+        await ev("(() => { const d = JSON.parse(localStorage.getItem('longdrive.save')); delete d._sum; d.career.score = 29950; localStorage.setItem('longdrive.save', JSON.stringify(d)); localStorage.setItem('longdrive.save.bak', JSON.stringify(d)); })()")
         await page.reload(); await page.wait_for_timeout(1500)
         r = await run_and_crash(2.2)
         check('crossing 30,000 → storage 3', await ev('LongDrive.storage.data.career.ghostCapacity') == 3 and r['unlocked'])
-        await ev("(() => { const d = JSON.parse(localStorage.getItem('longdrive.save')); d.career.score = 9e9; d.career.ghostCapacity = 9; localStorage.setItem('longdrive.save', JSON.stringify(d)); localStorage.setItem('longdrive.save.bak', JSON.stringify(d)); })()")
+        await ev("(() => { const d = JSON.parse(localStorage.getItem('longdrive.save')); delete d._sum; d.career.score = 9e9; d.career.ghostCapacity = 9; localStorage.setItem('longdrive.save', JSON.stringify(d)); localStorage.setItem('longdrive.save.bak', JSON.stringify(d)); })()")
         await page.reload(); await page.wait_for_timeout(1500)
         check('tampered save (storage 9) is clamped to 3 on load', await ev('LongDrive.storage.data.career.ghostCapacity') == 3)
         await page.keyboard.press('Space'); await page.wait_for_timeout(150)
         check('and the run still starts with 0 charges', await ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.capacity]') == [0, 3])
         await ev("localStorage.removeItem('longdrive.save')"); await page.reload(); await page.wait_for_timeout(1500)
         check('main save deleted → storage restored from the backup copy', await ev('LongDrive.storage.data.career.ghostCapacity') == 3 and await ev('LongDrive.storage.restoredFromBackup'))
+        # a different (older) player on a clean device: clear the quick copies AND the save history
+        await ev("localStorage.clear(); new Promise(r => { const q = indexedDB.deleteDatabase('longdrive'); q.onsuccess = q.onerror = q.onblocked = () => r(0); })")
+        await page.goto(_BASE + 'manifest.webmanifest'); await page.wait_for_timeout(300)   # same site, game closed
+        await ev("new Promise(r => { const q = indexedDB.deleteDatabase('longdrive'); q.onsuccess = q.onerror = () => r(0); })")
         await ev("localStorage.clear(); localStorage.setItem('longdrive.save', JSON.stringify({version:1, best:300, career:{score:12000, phaseCapacity:2, lastRunId:'x'}}))")
-        await page.reload(); await page.wait_for_timeout(1500)
+        await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(1500)
         check('v0.2.3 save ("phaseCapacity": 2) migrates to Ghost storage 2', await ev('LongDrive.storage.data.career.ghostCapacity') == 2 and await ev('LongDrive.storage.data.career.score') == 12000)
         check('no JavaScript errors', not errs, '; '.join(errs))
         await b.close()

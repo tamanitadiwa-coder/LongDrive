@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.5.0',
+  version: '0.5.1',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -45,6 +45,7 @@ export const CONFIG = Object.freeze({
     rev: 'm1',             // bump when a song file changes (its own cache, not re-downloaded on every release)
     silence: 'assets/audio/silence.mp3',
     crossfadeSec: 2.5,     // overlap between one song and the next
+    fadeInSec: 3,          // the first song of a session rises from silence
     skipFadeSec: 0.8,      // a manual skip is quicker
     // how loud the song sits on each screen (never restarts it)
     moods: Object.freeze({ menu: 1, drive: 0.78, pause: 0.55 }),
@@ -55,12 +56,20 @@ export const CONFIG = Object.freeze({
     ]),
   }),
 
+  // Online services. Empty = not set up: names are kept on the device and the
+  // game says so. To enable unique names, deploy backend/handles and put its
+  // address here, e.g. 'https://longdrive-handles.<you>.workers.dev'.
+  online: Object.freeze({
+    handleApi: '',
+    timeoutMs: 8000,
+  }),
+
   // Default mix (0–1, player-adjustable in Settings → Sound).
   mix: Object.freeze({ music: 0.30, engine: 0.75, road: 0.55, fx: 0.75, ui: 0.50 }),
 
   storage: Object.freeze({
     key: 'longdrive.save',
-    schemaVersion: 2,    // 2 = Stage 2.5: cumulative distance + garage (old saves are migrated)
+    schemaVersion: 3,    // 3 = v0.5.1: player identity + records; 2 = Stage 2.5: distance + garage (old saves are migrated)
   }),
 
   // Camera and road geometry (matches the reference composition).

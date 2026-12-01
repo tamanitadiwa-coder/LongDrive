@@ -1,0 +1,13 @@
+# Copy to wrangler.toml, then follow README.md. Free Cloudflare account; no card needed.
+name = "longdrive-handles"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Only the game's own website may call the registry from a browser.
+ALLOWED_ORIGINS = "https://tamanitadiwa-coder.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "longdrive-handles"
+database_id = "PASTE-THE-ID-FROM-wrangler-d1-create"

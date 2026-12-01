@@ -55,9 +55,9 @@ async def main():
     meta = json.load(open(os.path.join(ROOT, 'assets', 'vehicles', 'vehicles.json')))
     async with async_playwright() as p:
         b = await p.chromium.launch(**LAUNCH)
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
-        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(2500)
         rows = await page.evaluate(JS)
         types = sorted(set(r['type'] for r in rows))

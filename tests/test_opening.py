@@ -79,7 +79,7 @@ async def main():
         b = await p.chromium.launch(**LAUNCH)
 
         # ---------- 1. Fresh launch: order, timing, input lock, screenshots ----------
-        ctx = await b.new_context(**MOBILE); page = await ctx.new_page(); ev = page.evaluate
+        ctx = await b.new_context(**MOBILE); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"); page = await ctx.new_page(); ev = page.evaluate
         errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
         ok, end, _ = await watch_opening(page, BASE + '?debug=1', 'fresh launch')
         check('fresh launch: fast — menu within 4.8 s of opening the page', end is not None and end < 4800, f'{end:.0f} ms' if end else '')
@@ -156,7 +156,7 @@ async def main():
 
         # ---------- 3. Close and reopen the browser with saved progress ----------
         prof = os.path.join(tmp, 'profile')
-        ctx = await p.chromium.launch_persistent_context(prof, **LAUNCH, **MOBILE); page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+        ctx = await p.chromium.launch_persistent_context(prof, **LAUNCH, **MOBILE); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"); page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await watch_opening(page, BASE + '?debug=1', 'first launch (new profile)')
         await play_one_run(page)
         before = json.loads(await page.evaluate(SAVE) or '{}')
@@ -164,7 +164,7 @@ async def main():
         check('saved progress exists before closing the browser', has_progress, f"best={before.get('best')} runs={before.get('stats', {}).get('runs')}")
         await ctx.close()
         for i in (1, 2):
-            ctx = await p.chromium.launch_persistent_context(prof, **LAUNCH, **MOBILE); page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+            ctx = await p.chromium.launch_persistent_context(prof, **LAUNCH, **MOBILE); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"); page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             await watch_opening(page, BASE + '?debug=1', f'reopened browser #{i} with saved progress')
             after = json.loads(await page.evaluate(SAVE) or '{}')
             check(f'reopened browser #{i}: saved progress intact after the opening', after == before,
@@ -175,7 +175,7 @@ async def main():
         # ---------- 4. Offline launch through the service worker ----------
         prof2 = os.path.join(tmp, 'profile-sw')
         URL = BASE + '?sw=1&debug=1'   # the service worker is opt-in on localhost
-        ctx = await p.chromium.launch_persistent_context(prof2, **LAUNCH, **MOBILE); page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+        ctx = await p.chromium.launch_persistent_context(prof2, **LAUNCH, **MOBILE); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"); page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await watch_opening(page, URL, 'online launch (installs offline copy)')
         await page.evaluate("navigator.serviceWorker.ready")
         for _ in range(50):
@@ -185,7 +185,7 @@ async def main():
         before = json.loads(await page.evaluate(SAVE) or '{}')
         await ctx.close()
         for i in (1, 2):
-            ctx = await p.chromium.launch_persistent_context(prof2, **LAUNCH, **MOBILE); await ctx.set_offline(True)
+            ctx = await p.chromium.launch_persistent_context(prof2, **LAUNCH, **MOBILE); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"); await ctx.set_offline(True)
             page = ctx.pages[0] if ctx.pages else await ctx.new_page()
             errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
             ok, end, _ = await watch_opening(page, URL, f'OFFLINE launch #{i} (browser reopened, no network)')

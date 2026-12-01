@@ -9,7 +9,7 @@ results = []
 def check(name, ok, detail=''):
     results.append(bool(ok)); print(('PASS ' if ok else 'FAIL ') + name + (f'  [{detail}]' if detail else ''))
 
-NO_SPLASH = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true"
+NO_SPLASH = "window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'"
 FAKE_PAD = """(() => {
   const mk = () => ({ pressed: false, value: 0, touched: false });
   window.__pad = { id: 'Xbox Wireless Controller (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard',
@@ -32,7 +32,7 @@ CAR_RED = """(() => { const g = LongDrive.game, v = g.view, r = LongDrive.render
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(**LAUNCH)
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         # an EXISTING player: a v1 save written by v0.3.2
         await ctx.add_init_script(f"if (!localStorage.getItem('longdrive.save')) localStorage.setItem('longdrive.save', {json.dumps(json.dumps(V1))});")
         page = await ctx.new_page(); ev = page.evaluate
@@ -51,7 +51,7 @@ async def main():
 
         # ---------- main menu ----------
         names = await ev("[...document.querySelectorAll('#scr-start .menu button')].map(b => b.textContent)")
-        check('main menu: Play / Garage / Settings', names == ['Play', 'Garage', 'Settings'], str(names))
+        check('main menu: Play / Garage / Settings (+ the small Save LongDrive link)', names == ['Play', 'Garage', 'Settings', 'Save LongDrive'], str(names))
         check('no garage art is loaded before the Garage is opened', reqs == [], str(reqs))
         await page.click('#menu-settings'); await page.wait_for_timeout(250)
         check('Settings opens the sound settings', await ev("document.getElementById('scr-sound').classList.contains('on')"))
@@ -167,7 +167,7 @@ async def main():
         await ctx.close()
 
         # ---------- new player ----------
-        ctx = await b.new_context(viewport={'width': 375, 'height': 667}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 375, 'height': 667}, device_scale_factor=2, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         await page.add_init_script(NO_SPLASH)
         await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(2500)
@@ -181,7 +181,7 @@ async def main():
         await ctx.close()
 
         # ---------- offline: garage art comes from the service-worker cache ----------
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         await page.add_init_script(NO_SPLASH)
         await page.goto(BASE + '?sw=1&debug=1')

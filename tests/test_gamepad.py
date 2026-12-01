@@ -35,11 +35,11 @@ CROSS, OPTIONS, LEFT, RIGHT = 0, 9, 14, 15
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(**LAUNCH)
-        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True)
+        ctx = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=3, is_mobile=True, has_touch=True); await ctx.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         page = await ctx.new_page(); ev = page.evaluate
         errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
         await page.add_init_script(FAKE)
-        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await page.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         await page.goto(BASE); await page.wait_for_timeout(1800)
         w = page.wait_for_timeout
         lane = lambda: ev('LongDrive.game.player.lane')
@@ -214,8 +214,10 @@ async def main():
         await press(CROSS); await w(250)
         check('✕ / A on "Sound" opens the sound panel', await ev("document.getElementById('scr-sound').classList.contains('on')"))
         await press(13); await w(80)
-        check('sound panel: D-pad ↓ starts on the now-playing Music on/off', await ev("document.querySelector('.pad-focus') && document.querySelector('.pad-focus').id") == 'np-onoff')
-        for _ in range(5): await press(13); await w(70)
+        check('settings panel: D-pad ↓ starts on the first control (Change name)', await ev("document.querySelector('.pad-focus') && document.querySelector('.pad-focus').id") == 'pl-change')
+        for _ in range(12):
+            if await ev("(document.querySelector('.pad-focus') || {}).id") == 'snd-fx': break
+            await press(13); await w(70)
         check('sound panel: D-pad moves down onto the effects slider', await ev("document.querySelector('.pad-focus') && document.querySelector('.pad-focus').id") == 'snd-fx')
         v0 = await ev('LongDrive.audio.settings.fx')
         await press(LEFT); await w(120)
@@ -285,10 +287,10 @@ async def main():
         check('no JavaScript errors', not errors, '; '.join(errors))
 
         # --- browser without Gamepad API: game unaffected
-        ctx2 = await b.new_context(viewport={'width': 393, 'height': 852}, is_mobile=True, has_touch=True)
+        ctx2 = await b.new_context(viewport={'width': 393, 'height': 852}, is_mobile=True, has_touch=True); await ctx2.add_init_script("window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         p2 = await ctx2.new_page(); e2 = []
         p2.on('pageerror', lambda e: e2.append(str(e)))
-        await p2.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await p2.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true; window.__LONGDRIVE_TEST_PLAYER__ = 'Tester'")
         await p2.add_init_script("Object.defineProperty(Navigator.prototype, 'getGamepads', { value: undefined, configurable: true })")
         await p2.goto(BASE); await p2.wait_for_timeout(1800)
         await p2.keyboard.press('Space'); await p2.wait_for_timeout(300)
