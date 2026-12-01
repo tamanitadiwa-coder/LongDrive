@@ -881,3 +881,94 @@ body {
   0% { background: var(--silver); }
   100% { background: rgba(255, 255, 255, 0.16); }
 }
+
+/* ================= Sound (Stage 2.2) ================= */
+.sound-btn {
+  color: var(--white);
+}
+.sound-btn svg {
+  width: 24px;
+  height: 24px;
+}
+.sound-btn .cross,
+.muted .sound-btn .waves {
+  display: none;
+}
+.muted .sound-btn .cross {
+  display: inline;
+}
+.btn.small {
+  height: 42px;
+  font-size: 14px;
+}
+#scr-sound {
+  z-index: 5;
+  background: rgba(0, 0, 0, 0.74);
+}
+.snd-row {
+  display: grid;
+  grid-template-columns: 78px 1fr 44px;
+  align-items: center;
+  gap: 12px;
+  width: min(300px, 84vw);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  color: var(--silver);
+}
+.snd-row b {
+  font-weight: 600;
+  text-align: right;
+  color: var(--white);
+  letter-spacing: 0.06em;
+}
+.snd-row input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 32px;
+  background: transparent;
+  pointer-events: auto;
+}
+.snd-row input[type='range']::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.snd-row input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -9.5px;
+  border-radius: 50%;
+  background: var(--white);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.snd-row input[type='range']::-moz-range-track {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.snd-row input[type='range']::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--white);
+}
+.snd-note {
+  max-width: 280px;
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgba(184, 188, 194, 0.75);
+}
+#scr-sound.on {
+  pointer-events: auto;
+}
+/* While the sound panel is open, the screen underneath steps back. */
+.sound-open .screen:not(#scr-sound),
+.sound-open #hud-hint,
+.sound-open #hud-score {
+  opacity: 0 !important;
+}

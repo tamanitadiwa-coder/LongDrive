@@ -28,6 +28,12 @@ const HINT_SVG = `
   </g>
 </svg>`;
 
+// Speaker glyph (original)
+const SOUND_SVG = `
+<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9h3.6L12.5 4.8v14.4L7.6 15H4z"/>
+<g class="waves" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M15.6 9.2a4 4 0 0 1 0 5.6"/><path d="M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></g>
+<path class="cross" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M15.5 9.5l5 5m0-5l-5 5"/></svg>`;
+
 export function createHud(root, handlers) {
   root.innerHTML = `
     <button class="hud-btn" id="hud-pause" type="button" aria-label="Pause"><i></i><i></i></button>
@@ -52,6 +58,7 @@ export function createHud(root, handlers) {
       <p class="ghost-label"><span class="nm">GHOST</span> <b id="ghost-left">0</b><span class="mx" id="ghost-max">/1</span></p>
     </div>
     <div id="hud-toast" role="status" aria-live="polite"></div>
+    <button class="hud-btn sound-btn" id="hud-sound" type="button" aria-label="Sound settings">${SOUND_SVG}</button>
 
     <section class="screen" id="scr-start">
       <h1 class="wordmark">Long<span>Drive</span></h1>
@@ -63,6 +70,7 @@ export function createHud(root, handlers) {
       <p class="eyebrow">PAUSED</p>
       <button class="btn primary" id="btn-resume" type="button">Resume</button>
       <button class="btn ghost" id="btn-restart-pause" type="button">Restart</button>
+      <button class="btn ghost small" id="btn-sound-pause" type="button">Sound</button>
       <p class="pad-hint">✕ or OPTIONS to resume</p>
       <p class="credit">LongDrive · TAMANY.TECH</p>
     </section>
@@ -81,6 +89,15 @@ export function createHud(root, handlers) {
       <button class="btn primary" id="btn-restart" type="button">Restart</button>
       <p class="pad-hint">Press ✕ to restart</p>
     </section>
+
+    <section class="screen dim" id="scr-sound" data-ui aria-label="Sound settings">
+      <p class="eyebrow">SOUND</p>
+      <div class="snd-row"><label for="snd-sfx">EFFECTS</label><input id="snd-sfx" type="range" min="0" max="100" step="5"><b id="snd-sfx-v"></b></div>
+      <div class="snd-row"><label for="snd-music">MUSIC</label><input id="snd-music" type="range" min="0" max="100" step="5"><b id="snd-music-v"></b></div>
+      <button class="btn ghost" id="snd-mute" type="button" aria-pressed="false">Mute all</button>
+      <button class="btn primary" id="snd-done" type="button">Done</button>
+      <p class="snd-note">Sound starts after your first tap. On iPhone, the silent switch also mutes LongDrive.</p>
+    </section>
   `;
 
   const $ = (id) => root.querySelector('#' + id);
@@ -92,6 +109,7 @@ export function createHud(root, handlers) {
     ghostWrap: $('hud-ghost-wrap'), ghostBtn: $('hud-ghost'), ghostArc: $('ghost-arc'), ghostLeft: $('ghost-left'), ghostMax: $('ghost-max'),
     startCareer: $('start-career'), overUnlock: $('over-unlock'), overCareer: $('over-career'),
     start: $('scr-start'), cta: $('start-cta'), pauseScr: $('scr-pause'), over: $('scr-over'),
+    sound: $('hud-sound'), soundScr: $('scr-sound'), sfx: $('snd-sfx'), sfxV: $('snd-sfx-v'), music: $('snd-music'), musicV: $('snd-music-v'), mute: $('snd-mute'),
     overScore: $('over-score'), overNew: $('over-new'), overBest: $('over-best'), overNear: $('over-near'), overCombo: $('over-combo'),
   };
   const popups = Array.from(root.querySelectorAll('.popup'));
@@ -109,6 +127,24 @@ export function createHud(root, handlers) {
   $('btn-resume').addEventListener('click', () => handlers.onResume());
   $('btn-restart-pause').addEventListener('click', () => handlers.onRestart());
   $('btn-restart').addEventListener('click', () => handlers.onRestart());
+  // Sound settings
+  let soundOpen = false;
+  let curState = 'boot';
+  const openSound = (on) => {
+    soundOpen = on;
+    show(el.soundScr, on);
+    root.classList.toggle('sound-open', on);
+    show(el.sound, !on && (curState === 'ready' || curState === 'gameOver'));
+    if (handlers.onSoundPanel) handlers.onSoundPanel(on);
+  };
+  el.sound.addEventListener('click', () => openSound(true));
+  $('btn-sound-pause').addEventListener('click', () => openSound(true));
+  $('snd-done').addEventListener('click', () => openSound(false));
+  el.sfx.addEventListener('input', () => handlers.onSfx(el.sfx.value / 100));
+  el.music.addEventListener('input', () => handlers.onMusic(el.music.value / 100));
+  el.sfx.addEventListener('change', () => handlers.onUi && handlers.onUi());
+  el.mute.addEventListener('click', () => handlers.onMute());
+  root.addEventListener('click', (e) => { if (e.target.closest('button') && handlers.onUi) handlers.onUi(); });
 
   let padOn = false;
   let toastTimer = 0;
@@ -147,6 +183,9 @@ export function createHud(root, handlers) {
     /** Called on every state change. */
     setState(state) {
       root.dataset.state = state;
+      curState = state;
+      if (soundOpen && state === 'playing') openSound(false);
+      show(el.sound, !soundOpen && (state === 'ready' || state === 'gameOver'));
       show(el.start, state === 'ready');
       show(el.pauseScr, state === 'paused');
       show(el.over, state === 'gameOver');
@@ -230,6 +269,19 @@ export function createHud(root, handlers) {
       el.ghostWrap.classList.remove('fx-charge', 'fx-full', 'fx-energy');
       void el.ghostWrap.offsetWidth; // restart the animation
       el.ghostWrap.classList.add(cls);
+    },
+
+    get soundOpen() { return soundOpen; },
+    openSound,
+    /** Reflect the current sound settings in the panel and the speaker icon. */
+    setSound(st) {
+      el.sfx.value = String(Math.round(st.sfx * 100));
+      el.music.value = String(Math.round(st.music * 100));
+      el.sfxV.textContent = Math.round(st.sfx * 100) + '%';
+      el.musicV.textContent = st.music > 0 ? Math.round(st.music * 100) + '%' : 'OFF';
+      el.mute.textContent = st.muted ? 'Unmute' : 'Mute all';
+      el.mute.setAttribute('aria-pressed', String(st.muted));
+      root.classList.toggle('muted', st.muted);
     },
 
     /** Career line on the start screen. */

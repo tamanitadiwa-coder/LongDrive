@@ -80,7 +80,7 @@ export function createInput(target, cfg) {
   function onPointerDown(e) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     // Let real links/buttons work normally (pointer capture would swallow their click).
-    if (e.target && e.target.closest && e.target.closest('a, button, input, select, textarea, label')) return;
+    if (e.target && e.target.closest && e.target.closest('a, button, input, select, textarea, label, [data-ui]')) return;
     pointers.set(e.pointerId, {
       x0: e.clientX,
       y0: e.clientY,

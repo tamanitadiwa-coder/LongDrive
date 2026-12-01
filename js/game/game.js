@@ -42,6 +42,7 @@ export function createGame(assets) {
     crashT: 0,
     flash: 0,
     shake: 0,
+    cam: { x: 0, y: 0, vx: 0, vy: 0 }, // collision camera kick (damped spring, CSS px)
     nearFlash: 0, nearSide: 0,
     seed: 1,
     showHitboxes: false,
@@ -74,7 +75,8 @@ export function createGame(assets) {
   g.levelAt = levelAt;
 
   // ---------- Screen-dependent resources ----------
-  let haze = null, vignette = null;
+  let haze = null, vignette = null, iceEdge = null;
+  const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   g.resize = (ctx, W, H) => {
     view.resize(W, H);
     road.resize(ctx);
@@ -84,6 +86,9 @@ export function createGame(assets) {
     vignette = ctx.createLinearGradient(0, H * 0.84, 0, H);
     vignette.addColorStop(0, 'rgba(0,0,0,0)');
     vignette.addColorStop(1, 'rgba(0,0,0,0.42)');
+    iceEdge = ctx.createRadialGradient(W / 2, H * 0.62, Math.min(W, H) * 0.32, W / 2, H * 0.62, Math.max(W, H) * 0.75);
+    iceEdge.addColorStop(0, 'rgba(111,227,255,0)');
+    iceEdge.addColorStop(1, 'rgba(111,227,255,1)');
   };
 
   // ---------- Lifecycle ----------
@@ -94,6 +99,7 @@ export function createGame(assets) {
     g.runTime = 0;
     g.crashT = 0;
     g.flash = g.shake = g.nearFlash = 0;
+    g.cam.x = g.cam.y = g.cam.vx = g.cam.vy = 0;
     g.result = null;
     const gh = g.ghost;
     gh.charges = 0; // never replenished automatically: charges are earned in the run
@@ -205,6 +211,17 @@ export function createGame(assets) {
     g.prevDist = g.dist;
     if (g.flash > 0) g.flash = Math.max(0, g.flash - dt * 3.2);
     if (g.shake > 0) g.shake = Math.max(0, g.shake - dt * 2.4);
+    {
+      // Camera kick: a critically-damped-ish spring back to rest
+      const c = g.cam;
+      if (c.x || c.y || c.vx || c.vy) {
+        c.vx += (-260 * c.x - 26 * c.vx) * dt;
+        c.vy += (-260 * c.y - 26 * c.vy) * dt;
+        c.x += c.vx * dt;
+        c.y += c.vy * dt;
+        if (Math.abs(c.x) + Math.abs(c.y) < 0.05 && Math.abs(c.vx) + Math.abs(c.vy) < 0.5) c.x = c.y = c.vx = c.vy = 0;
+      }
+    }
     if (g.nearFlash > 0) g.nearFlash = Math.max(0, g.nearFlash - dt * 3.5);
     if (g.ghost.burst > 0) g.ghost.burst = Math.max(0, g.ghost.burst - dt * 2.6);
     if (g.ghost.endBurst > 0) g.ghost.endBurst = Math.max(0, g.ghost.endBurst - dt * 3.2);
@@ -275,6 +292,11 @@ export function createGame(assets) {
       }
       // Close pass: alongside with very little space between the cars
       if (Math.abs(d) < (c.len + pl) / 2 && dLat - (c.w + pw) / 2 < sc.closePassGap) c.close = true;
+      // Pass-by sound cue, timed so the whoosh peaks as the car goes by
+      if (!c.whooshed && rel > 2 && d - c.len / 2 < rel * 0.22 + pl / 2) {
+        c.whooshed = true;
+        if (g.hooks.pass) g.hooks.pass(c.lat - player.lat, rel);
+      }
       // Passed safely — each car can reward at most once (passed flag)
       if (!c.passed && d + c.len / 2 < -pl / 2) {
         c.passed = true;
@@ -286,6 +308,7 @@ export function createGame(assets) {
             const pts = scoring.nearMiss();
             g.nearFlash = 1;
             g.nearSide = c.lat < player.lat ? -1 : 1;
+            g.cam.vx -= g.nearSide * (reduceMotion ? 0 : 22); // tiny lean away from the car
             if (g.hooks.nearMiss) g.hooks.nearMiss(pts, scoring.combo, c.lat);
             addGhostEnergy();
           }
@@ -299,6 +322,13 @@ export function createGame(assets) {
     g.crashT = 0;
     g.flash = 1;
     g.shake = 1;
+    {
+      // Directional kick: pushed away from the car that was hit, and back
+      const k = (reduceMotion ? 0.35 : 1) * CONFIG.crash.shakePx;
+      const side = car.lat < player.lat ? 1 : car.lat > player.lat ? -1 : 0;
+      g.cam.vx = side * k * 38;
+      g.cam.vy = k * 30;
+    }
     g.crashCar = car;
     player.tilt = (car.lat < player.lat ? 1 : -1) * 0.22;
     g.result = {
@@ -319,45 +349,41 @@ export function createGame(assets) {
   // pinhole camera would give (p^1.4 instead of p^2) — closer to the
   // reference camera. At the player's depth (p = 1) it is exact, so what
   // you see always matches the collision boxes where collisions happen.
+  //
+  // Stage 2.2 sprites are 3D renders seen from the camera's elevation:
+  // horizontally 1 sprite metre = 1 metre; vertically 1 sprite metre =
+  // 1/sin(elevation) metres of road, so the car's ground footprint lands
+  // exactly on its collision box. The anchor (axM, ayM) is the car's
+  // ground centre; roof, rear and mirrors rise above it as they should.
   const LEN_EXP = 1.4;
   function drawVehicle(ctx, rec, sprite, lat, d, tilt) {
     const K = view.K;
     const p = K / (K + d);
     const x = view.W * 0.5 + lat * view.pxPerM * p;
     const yc = view.y(d);
-    const h = rec.lM * ((view.Yp - view.Yh) / K) * Math.pow(p, LEN_EXP);
-    const yF = yc - h / 2;
-    const yB = yc + h / 2;
-    const w = rec.wM * view.pxPerM * p;
+    const sx = view.pxPerM * p;
+    const sy = (((view.Yp - view.Yh) / K) / assets.sinElev) * Math.pow(p, LEN_EXP);
+    const w = rec.wM * sx;
+    const h = rec.hM * sy;
+    const ox = rec.axM * sx;
+    const oy = rec.ayM * sy;
     if (tilt) {
       ctx.save();
-      ctx.translate(x, (yF + yB) / 2);
+      ctx.translate(x, yc);
       ctx.rotate(tilt);
-      ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
+      ctx.drawImage(sprite, -ox, -oy, w, h);
       ctx.restore();
     } else {
-      ctx.drawImage(sprite, x - w / 2, yF, w, h);
+      ctx.drawImage(sprite, x - ox, yc - oy, w, h);
     }
   }
 
-  // Two layers ground each vehicle: a tight, dark contact shadow right
-  // under the body and a soft car-shaped sun shadow cast to the lower right.
+  // Ground shadow rendered with the car (sun shadow + contact shadow),
+  // drawn for every vehicle before any vehicle so cars never shade a car
+  // that is in front of them.
   function drawShadow(ctx, rec, lat, d, k = 1) {
-    const K = view.K;
-    const ky = (view.Yp - view.Yh) / K;
-    let s = rec.contact;
-    let p = K / (K + d);
-    let h = s.lM * ky * Math.pow(p, LEN_EXP);
-    let w = s.wM * view.pxPerM * p;
-    ctx.globalAlpha = 0.55 * k;
-    ctx.drawImage(s.img, view.W * 0.5 + lat * view.pxPerM * p - w / 2, view.y(d) - h / 2, w, h);
-    s = rec.shadow;
-    const dd = d - 0.35;
-    p = K / (K + dd);
-    h = s.lM * ky * Math.pow(p, LEN_EXP);
-    w = s.wM * view.pxPerM * p;
-    ctx.globalAlpha = 0.34 * k;
-    ctx.drawImage(s.img, view.W * 0.5 + (lat + 0.32) * view.pxPerM * p - w / 2, view.y(dd) - h / 2, w, h);
+    ctx.globalAlpha = 0.82 * k;
+    drawVehicle(ctx, rec.shadow, rec.shadow.img, lat, d, 0);
   }
 
   function hitbox(ctx, lat, d, w, l, color) {
@@ -378,10 +404,7 @@ export function createGame(assets) {
     const dTop = view.dTop + 6;
 
     ctx.save();
-    if (g.shake > 0) {
-      const s = g.shake * g.shake * CONFIG.crash.shakePx;
-      ctx.translate(Math.sin(g.time * 93) * s, Math.cos(g.time * 71) * s * 0.6);
-    }
+    if (g.cam.x || g.cam.y) ctx.translate(g.cam.x, g.cam.y);
 
     env.renderGround(ctx, rDist, g.time);
     road.render(ctx, rDist);
@@ -418,6 +441,8 @@ export function createGame(assets) {
       hitbox(ctx, pLat, 0, P.w, P.l, '#c6ff00');
     }
 
+    drawSpeedLines(ctx, rDist);
+
     // Atmosphere: soft haze at the far end, gentle darkening at the bottom
     ctx.fillStyle = haze;
     ctx.fillRect(0, 0, view.W, view.H * 0.22);
@@ -430,7 +455,43 @@ export function createGame(assets) {
       ctx.fillStyle = `rgba(255,255,255,${(g.flash * 0.5).toFixed(3)})`;
       ctx.fillRect(0, 0, view.W, view.H);
     }
+    // GHOST start: a brief ice-blue glow from the screen edges
+    const gb = g.ghost.burst;
+    if (gb > 0 && iceEdge) {
+      ctx.globalAlpha = gb * 0.22;
+      ctx.fillStyle = iceEdge;
+      ctx.fillRect(0, 0, view.W, view.H);
+      ctx.globalAlpha = 1;
+    }
   };
+
+  // Speed lines: faint streaks over the roadside, anchored to the world so
+  // they rush past in perspective. Only above ~140 km/h, and always subtle.
+  function drawSpeedLines(ctx, rDist) {
+    if (g.mode !== 'run') return;
+    const k = (g.speed - 38) / (pcfg.maxSpeed - 38);
+    if (k <= 0) return;
+    const SEG = 9;
+    const z0 = Math.floor((rDist + view.dBottom) / SEG);
+    const z1 = Math.ceil((rDist + view.dTop * 0.7) / SEG);
+    ctx.strokeStyle = 'rgba(255,255,255,1)';
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = Math.min(1, k) * 0.3;
+    ctx.beginPath();
+    for (let i = z0; i <= z1; i++) {
+      for (let s = -1; s <= 1; s += 2) {
+        const h = ((i * 73 + (s + 1) * 37) % 101) / 101;
+        if (h > 0.55) continue;
+        const lat = s * (view.roadHalf + 0.9 + h * 6.5);
+        const za = i * SEG + h * 4 - rDist;
+        const zb = za + 4 + h * 5;
+        ctx.moveTo(view.x(lat, za), view.y(za));
+        ctx.lineTo(view.x(lat, zb), view.y(zb));
+      }
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
 
   function drawPlayer(ctx, lat, tilt) {
     const rec = assets.vehicles.player;
@@ -487,6 +548,14 @@ export function createGame(assets) {
       const y1 = view.y(-P.l / 2);
       ctx.fillStyle = `rgba(198,255,0,${(g.nearFlash * 0.85).toFixed(3)})`;
       ctx.fillRect(xSide - 1.5, y0, 3, y1 - y0);
+      // air rushing past on that side
+      const f = g.nearFlash;
+      ctx.fillStyle = `rgba(255,255,255,${(f * 0.42).toFixed(3)})`;
+      for (let i = 0; i < 3; i++) {
+        const xs = view.x(lat + g.nearSide * (P.w / 2 + 0.55 + i * 0.32), 0);
+        const len = (y1 - y0) * (0.5 + 0.25 * i) * (0.6 + 0.8 * (1 - f));
+        ctx.fillRect(xs - 0.6, y0 + (y1 - y0) * (0.15 * i) + (1 - f) * 40, 1.2, len);
+      }
     }
   }
 

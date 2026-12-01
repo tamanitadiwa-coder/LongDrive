@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.1 (v0.2.7): vehicles ✓, Ghost ✓, controller ✓, integration QA ✓. Automated tests live in [`tests/`](tests/README.md).
+**Status:** Stage 2.2 (v0.3.0): 3D-rendered vehicles ✓, sound ✓, game-feel polish ✓ (on top of Stage 2.1: Ghost, controller, opening). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -42,6 +42,26 @@ GHOST is a skill-earned emergency ability: for 1.8 s the car turns ghostly (ice-
 
   Unlocking storage never grants a charge. Unlocks are permanent, validated on load (never above 3), and backed up. Each run is recorded once.
 - **HUD:** **GHOST charges/storage** (e.g. `GHOST 1/2`) plus a three-segment energy meter. You'll see "+1 GHOST" when a charge is stored and "GHOST FULL" when a cycle completes with storage full.
+
+## Vehicles (Stage 2.2)
+
+Every vehicle is a real 3D model (body, cabin, glass, mirrors, bumpers, lights, tyres) rendered ahead of time by `tools/render-vehicles.py` from the game camera's own angle (49° above the road). That's why you see roofs, rear faces, gloss and true shadows instead of flat drawings.
+
+- **Files:** small WebP sheets (about 130 KB for all of them). The game paints each colour at start-up, so drawing a car during play is still one image copy.
+- **Hitboxes:** collision sizes in `js/config.js` are unchanged. The 3D models are built to exactly those sizes, and each car's ground footprint is drawn on its collision box.
+- **Types:** coupe, sedan, hatchback and SUV, plus van and truck. The player's car is a white sports coupe with black-and-lime stripes.
+
+## Sound (Stage 2.2)
+
+All sounds are original, synthesised by `tools/gen-audio.py` into local MP3 files (about 800 KB, cached for offline play).
+
+- **Engine:** two layers whose pitch follows speed. Accelerating opens the sound up, and slowing down darkens it. Wind noise rises with speed.
+- **Effects:** passing-car whooshes, near-miss whoosh, collision impact, Ghost activation, Ghost energy hum, Ghost expiry, charge-earned chime, energy ticks, menu sounds and game over.
+- **Music:** an optional original loop. Set Music to 0 to turn it off.
+- **Controls:** the speaker button on the start and game-over screens, or **Sound** on the pause screen, sets effects volume, music volume and mute. Settings are saved in their own key (`longdrive.audio`), separate from your progress.
+- **No noise build-up:** each sound has a voice limit and a minimum gap, with slight random variation, and a limiter sits on the output.
+- **Pause and backgrounding:** game sound fades out on pause. Restarting stops leftovers. Leaving the app suspends all audio.
+- **iPhone:** Safari only allows sound after you interact. Sound starts on your first tap or key press, and the game says so in the sound panel. LongDrive follows the ring/silent switch: with the switch on silent, the game is silent, and your own music app keeps playing alongside.
 
 ## Opening
 
@@ -138,6 +158,7 @@ js/core/input.js        swipe + keyboard → intentions
 js/core/storage.js      versioned local save
 js/core/debug.js        ?debug=1 overlay
 js/core/gamepad.js      game controller input (Gamepad API)
+js/core/audio.js        sound: Web Audio engine, mixing, limits, iOS unlock
 js/game/game.js         game controller: update, collisions, near misses, drawing
 js/game/view.js         camera / perspective projection
 js/game/road.js         asphalt, markings, lime edge lines
@@ -147,13 +168,15 @@ js/game/fairness.js     "is there always a way through?" check
 js/game/player.js       lane changes, tilt, edge bump
 js/game/scoring.js      distance, near misses, combos
 js/game/progression.js  GHOST capacity from career score
-js/game/assets.js       SVG art → ready-to-draw images
+js/game/assets.js       vehicle sheets + scenery SVG → ready-to-draw images
 js/game/rng.js          seeded random numbers
 js/ui/hud.js            HUD, start / pause / game-over screens
-assets/vehicles/        original vehicle art (SVG): coupe, sedan, hatch, SUV (+ van, truck), narrowed in Stage 2.1
+assets/vehicles/        3D-rendered vehicle sheets (WebP) + vehicles.json (sizes, anchors)
+assets/audio/           original synthesised sounds (MP3) + audio.json (loop points)
 assets/scenery/         palms, rocks, bushes, trees (SVG)
 assets/fonts/           Saira (SIL Open Font License, see OFL.txt)
 assets/icons/           app icons
-tools/gen-vehicles.py   regenerates the vehicle art: python tools/gen-vehicles.py assets
+tools/render-vehicles.py renders the vehicles (numpy + Pillow): python tools/render-vehicles.py
+tools/gen-audio.py      synthesises every sound (numpy + scipy + ffmpeg): python tools/gen-audio.py
 tools/gen-scenery.py    regenerates the scenery art: python tools/gen-scenery.py assets
 ```

@@ -8,9 +8,10 @@ Automated checks for gameplay, Ghost, vehicles, input and offline behaviour.
 | `test_longdrive.py` | Loading under `/LongDrive/`, versions, input, pause, storage, offline cache, updates | Chrome |
 | `test_ghost.py` | Ghost earned through real near misses, HUD, activation, storage upgrades, persistence, save migration | Chrome |
 | `test_gamepad.py` | Controller mapping, deadzone, debouncing, disconnect/reconnect, L1 Ghost | Chrome + **simulated** gamepad |
-| `test_vehicles.py` | Every vehicle × paint renders, sizes, lane fit, hitbox inside the body | Chrome |
+| `test_vehicles.py` | Every vehicle × paint renders from the 3D sheets: sizes unchanged, hitbox inside the drawn car, lane fit, tail lights, paint, memory | Chrome |
+| `test_audio.py` | Sound: nothing before the first tap, unlock, engine follows speed, pass-by/near-miss limits, Ghost sounds, pause/resume/restart/crash, volume/mute/persistence, backgrounding, output level | Chrome Web Audio (not an iPhone speaker) |
 | `test_integration.py` | HUD layout on iPhone sizes, controller + touch together, Ghost in live traffic, heavy-traffic cost | Chrome |
-| `test_opening.py` | TAMANY.TECH opening | Chrome |
+| `test_opening.py` | TAMANY.TECH opening on every launch, offline, saved progress | Chrome |
 
 Browser tests use emulated iPhone viewports in Chrome. They are **not** Safari, a physical iPhone or a physical DualShock 4.
 

@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/.." || exit 1
 fail=0
 node tests/sim_test.mjs > tests/out/sim_test.log 2>&1 || fail=1; grep -E '^FAIL|passed' tests/out/sim_test.log; [ "$(grep -c '^FAIL' tests/out/sim_test.log)" = 0 ] || fail=1
-for t in test_longdrive test_ghost test_gamepad test_vehicles test_integration test_opening; do
+for t in test_longdrive test_ghost test_gamepad test_vehicles test_audio test_integration test_opening; do
   echo "== $t"
   python3 tests/$t.py > "tests/out/$t.log" 2>&1 || fail=1
   grep -E "^FAIL|passed|^PASS every|Traceback" "tests/out/$t.log"

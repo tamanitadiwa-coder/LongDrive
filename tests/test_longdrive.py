@@ -4,7 +4,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE   # same sub-path as GitHub Pages
-VER = '0.2.8'
+VER = '0.3.0'
 CACHE = f'longdrive-v{VER}'
 results = []
 
@@ -58,7 +58,7 @@ async def main():
         vers |= set(re.findall(r"longdrive-v([0-9.]+)", open(ROOT + '/sw.js').read()))
         check('release: one version everywhere (index, config, sw)', vers == {VER}, str(vers))
         mods = await ev("performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/js/'))")
-        check('all 21 modules loaded via versioned ?v= addresses', len(mods) == 21 and all(m.endswith('?v=' + VER) for m in mods), str(len(mods)))
+        check('all 22 modules loaded via versioned ?v= addresses', len(mods) == 22 and all(m.endswith('?v=' + VER) for m in mods), str(len(mods)))
         man = await ev("fetch(document.querySelector('link[rel=manifest]').href).then(r=>r.json())")
         check('manifest: LongDrive, portrait, standalone', man['name'] == 'LongDrive' and man['orientation'] == 'portrait' and man['display'] == 'standalone')
         check('fonts: Saira loaded', await ev("document.fonts.check('italic 800 20px Saira')"))
@@ -243,7 +243,7 @@ async def main():
         scope = await ev('navigator.serviceWorker.getRegistration().then(r=>r.scope)')
         check('sw: scope is /LongDrive/', scope.endswith('/LongDrive/'), scope)
         cached = await ev(f"caches.open('{CACHE}').then(c=>c.keys()).then(k=>k.length)")
-        check('sw: all 44 core files cached (code, art, fonts)', cached == 44, str(cached))
+        check('sw: all 74 core files cached (code, art, sound, fonts)', cached == 74, str(cached))
         await ctx.set_offline(True)
         await page.goto(BASE + '?sw=1&debug=1'); await page.wait_for_timeout(1800)
         check('offline: game loads, art decodes, start screen ready', await ev("!!window.LongDrive && LongDrive.state.current === 'ready' && !!LongDrive.game") and not errors, '; '.join(errors))
@@ -265,12 +265,20 @@ async def main():
             loads = []
             page.on('load', lambda: loads.append(1))
             await page.goto(BASE + '?sw=1&debug=1')
-            keys = []
-            for _ in range(40):
+            keys = []; nudged = False
+            for i in range(40):
                 await page.wait_for_timeout(1000)
                 try: keys = await ev('caches.keys()')
                 except Exception: continue
                 if keys == ['longdrive-v9.9.9']: break
+                # Headless Chrome in this test environment sometimes leaves the
+                # launch-time update() pending without fetching sw.js (seen on
+                # v0.2.8 too). After 10 s, check again — as the game itself does
+                # whenever it returns to the foreground.
+                if i == 10 and len(keys) == 1:
+                    nudged = True
+                    await ev("navigator.serviceWorker.getRegistration().then(r => r.update()).catch(() => {})")
+            if nudged: print('      note: update check repeated by the test after 10 s (headless-Chrome stall)')
             await page.wait_for_timeout(1500)
             check('update: new release replaces old cache', keys == ['longdrive-v9.9.9'], str(keys))
             check('update: running session NOT reloaded mid-session (would replay the opening)',

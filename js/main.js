@@ -12,6 +12,7 @@ import { createInput, INTENT } from './core/input.js';
 import { createStorage, requestPersistence } from './core/storage.js';
 import { isDebugEnabled, createDebug } from './core/debug.js';
 import { createGamepad } from './core/gamepad.js';
+import { createAudio } from './core/audio.js';
 import { loadAssets } from './game/assets.js';
 import { createGame } from './game/game.js';
 import { createHud } from './ui/hud.js';
@@ -25,6 +26,7 @@ const state = createStateMachine(STATES.BOOT);
 const input = createInput(stage, CONFIG.input);
 const storage = createStorage({ ...CONFIG.storage, maxGhostCapacity: CONFIG.ghost.maxCapacity });
 const params = new URLSearchParams(location.search);
+const audio = createAudio({ version: CONFIG.version });
 
 let game = null; // created once the art is ready
 let swStatus = 'pending';
@@ -38,7 +40,14 @@ const hud = createHud(document.getElementById('ui'), {
   onResume: () => { if (state.is(STATES.PAUSED)) state.go(STATES.PLAYING); },
   onRestart: () => restart(),
   onGhost: () => tryGhost(),
+  onSfx: (v) => { audio.setSfx(v); hud.setSound(audio.settings); },
+  onMusic: (v) => { audio.setMusic(v); hud.setSound(audio.settings); },
+  onMute: () => { audio.toggleMute(); hud.setSound(audio.settings); },
+  onUi: () => audio.ui('tap'),
+  onSoundPanel: () => input.lanes.clear(),
 });
+hud.setSound(audio.settings);
+audio.music.start(); // optional music: begins after the first tap, if its volume is above 0
 
 // ---------- GHOST + progression ----------
 
@@ -144,6 +153,7 @@ if (splash) {
 
 function handleAction(a) {
   if (!game || splashOpen) return; // nothing starts behind the opening
+  if (hud.soundOpen) return;       // nor behind the sound settings
   if (a.type === INTENT.GHOST) {
     tryGhost();
     return;
@@ -174,6 +184,13 @@ function handleAction(a) {
 
 state.onChange((next, prev) => {
   hud.setState(next);
+  // Sound follows the game state: pause fades it out, a new run restarts
+  // the engine, leaving a run without a crash stops every game sound.
+  if (next === STATES.PLAYING && prev === STATES.PAUSED) audio.resume();
+  else if (next === STATES.PLAYING) { audio.ui('start'); audio.runStart(); }
+  if (next === STATES.PAUSED) audio.pause();
+  if (next === STATES.READY && prev === STATES.PAUSED) audio.stopRun();
+  if (next === STATES.GAME_OVER) audio.gameOver();
   if (next === STATES.READY && game) game.attract(7);
   if (next === STATES.PLAYING && prev !== STATES.PAUSED) {
     input.lanes.clear();
@@ -204,6 +221,7 @@ function update(dt) {
   if (state.is(STATES.PLAYING) || state.is(STATES.READY) || state.is(STATES.GAME_OVER)) {
     game.update(dt, state.is(STATES.PLAYING) ? input.lanes : null);
   }
+  if (state.is(STATES.PLAYING) && game.mode === 'run') audio.engine(game.speed, game.ghost.active);
   if (debug) debug.update(dt);
 }
 
@@ -248,7 +266,7 @@ const debug = isDebugEnabled()
   : null;
 
 if (debug) {
-  window.LongDrive = { CONFIG, state, input, storage, renderer, loop, debug, hud, pad, get game() { return game; }, get lastResult() { return lastResult; } };
+  window.LongDrive = { CONFIG, state, input, storage, renderer, loop, debug, hud, pad, audio, get game() { return game; }, get lastResult() { return lastResult; } };
 }
 
 // ---------- Lifecycle ----------
@@ -336,13 +354,17 @@ async function boot() {
       else if (what === 'charge') hud.popup(0, x, y, '+1 GHOST');
       else if (what === 'full') hud.popup(0, x, y, 'GHOST FULL');
       if (what === 'energy' || what === 'charge' || what === 'full') hud.ghostEvent(what);
+      audio.ghost(what, game.ghost.energy);
     };
+    game.hooks.crash = () => audio.crash();
+    game.hooks.pass = (dLat, rel) => audio.pass(dLat, rel);
 
     hud.setCareer(careerLine(syncCapacity()));
     game.hooks.nearMiss = (points, combo, lat) => {
       const v = game.view;
       const side = lat < game.player.lat ? -1 : 1;
       hud.popup(points, v.x(game.player.lat + side * 2.6, 0), v.Yp - v.H * 0.1);
+      audio.nearMiss(combo, side);
     };
     game.resize(renderer.ctx, renderer.view.width, renderer.view.height);
     renderer.onResize((v) => game.resize(renderer.ctx, v.width, v.height));
