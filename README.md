@@ -144,7 +144,7 @@ js/game/progression.js  PHASE capacity from career score
 js/game/assets.js       SVG art → ready-to-draw images
 js/game/rng.js          seeded random numbers
 js/ui/hud.js            HUD, start / pause / game-over screens
-assets/vehicles/        original vehicle art (SVG): layered paint, glass, lights, wheels, rear face
+assets/vehicles/        original vehicle art (SVG): coupe, sedan, hatch, SUV (+ van, truck), narrowed in Stage 2.1
 assets/scenery/         palms, rocks, bushes, trees (SVG)
 assets/fonts/           Saira (SIL Open Font License, see OFL.txt)
 assets/icons/           app icons

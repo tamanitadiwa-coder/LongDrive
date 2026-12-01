@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.2.3',
+  version: '0.2.4',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -108,15 +108,17 @@ export const CONFIG = Object.freeze({
   }),
 });
 
-// Vehicle catalogue. Sizes in metres (match the SVG art), speeds in m/s.
+// Vehicle catalogue. Sizes in metres (match the SVG art: 1 unit = 2 cm), speeds in m/s.
+// Stage 2.1: bodies narrowed ~11% for sleeker proportions; collision boxes
+// stay 86% × 92% of these sizes, so they shrink with the visible body.
 export const VEHICLES = Object.freeze({
-  player: { w: 1.96, l: 4.56 },
-  hatch: { w: 1.76, l: 4.00, speed: [15, 21], weight: 0.20, colors: 'all' },
-  sedan: { w: 1.84, l: 4.64, speed: [16, 23], weight: 0.26, colors: 'all' },
-  coupe: { w: 1.92, l: 4.52, speed: [18, 24], weight: 0.14, colors: 'all' },
-  suv: { w: 1.96, l: 4.80, speed: [15, 21], weight: 0.18, colors: 'all' },
-  van: { w: 2.00, l: 5.24, speed: [13, 18], weight: 0.12, colors: ['white', 'silver', 'black', 'orange', 'yellow'] },
-  truck: { w: 2.32, l: 8.00, speed: [11, 15], weight: 0.10, colors: ['white', 'red', 'blue', 'silver'] },
+  player: { w: 1.74, l: 4.56 },
+  hatch: { w: 1.56, l: 4.00, speed: [15, 21], weight: 0.20, colors: 'all' },
+  sedan: { w: 1.62, l: 4.64, speed: [16, 23], weight: 0.26, colors: 'all' },
+  coupe: { w: 1.70, l: 4.52, speed: [18, 24], weight: 0.14, colors: 'all' },
+  suv: { w: 1.76, l: 4.80, speed: [15, 21], weight: 0.18, colors: 'all' },
+  van: { w: 1.80, l: 5.24, speed: [13, 18], weight: 0.12, colors: ['white', 'silver', 'black', 'orange', 'yellow'] },
+  truck: { w: 2.10, l: 8.00, speed: [11, 15], weight: 0.10, colors: ['white', 'red', 'blue', 'silver'] },
 });
 
 // Paint colours (restrained, premium).

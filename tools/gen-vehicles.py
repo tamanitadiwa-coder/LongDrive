@@ -130,7 +130,9 @@ def vehicle(name, w, l, spec):
         for sx in (-1, 1):
             x = c + sx * (hw - tw / 2 + spec.get('tyreOut', 1.6))
             A(f'<rect x="{f(x - tw/2)}" y="{f(l*ay - tl/2)}" width="{f(tw)}" height="{f(tl)}" rx="{f(tw*0.4)}" fill="url(#{uid}tyre)"/>')
-            A(f'<rect x="{f(x - tw/2 + (1.2 if sx < 0 else tw - 2.4))}" y="{f(l*ay - tl/2 + 2)}" width="1.2" height="{f(tl - 4)}" rx=".6" fill="#3d4044"/>')
+            A(f'<rect x="{f(x - tw/2 + (1.0 if sx < 0 else tw - 2.2))}" y="{f(l*ay - tl/2 + 2)}" width="1.2" height="{f(tl - 4)}" rx=".6" fill="#4a4e53"/>')
+            for k in range(1, 6):  # tread blocks
+                A(f'<line x1="{f(x - tw/2 + 0.8)}" y1="{f(l*ay - tl/2 + k*tl/6)}" x2="{f(x + tw/2 - 0.8)}" y2="{f(l*ay - tl/2 + k*tl/6)}" stroke="#000" stroke-opacity=".5" stroke-width=".7"/>')
 
     # ---------- ambient occlusion under the car ----------
     A(f'<path d="{body}" fill="#000" opacity=".55" filter="url(#{uid}b2)" transform="translate(0 1.5)"/>')
@@ -145,6 +147,10 @@ def vehicle(name, w, l, spec):
             f'L {f(c + hw*rw1)} {f(fy1 - 2.5)} Q {f(c + hw*rw1 - 0.4)} {f(fy1)} {f(c + hw*rw1 - 3)} {f(fy1)} '
             f'L {f(c - hw*rw1 + 3)} {f(fy1)} Q {f(c - hw*rw1 + 0.4)} {f(fy1)} {f(c - hw*rw1)} {f(fy1 - 2.5)} '
             f'L {f(c - hw*rw0 + 0.6)} {f(fy0 + 3)} Q {f(c - hw*rw0 - 1)} {f(fy0 + 1)} {f(c - hw*rw0)} {f(fy0)} Z')
+    for sx in (-1, 1):
+        x = c + sx * (hw - tw * 0.62)
+        A(f'<rect x="{f(x - tw/2)}" y="{f(fy0 + band*0.25)}" width="{f(tw)}" height="{f(fy1 - fy0 - band*0.25 + 1.8)}" rx="2.2" fill="url(#{uid}tyre)"/>')
+        A(f'<rect x="{f(x - tw/2 + 1.4)}" y="{f(fy0 + band*0.25)}" width="{f(tw - 2.8)}" height="{f(fy1 - fy0 - band*0.25 + 1.2)}" rx="1.6" fill="none" stroke="#000" stroke-opacity=".5" stroke-width=".6" stroke-dasharray="1.2 1.2"/>')
     A(f'<path d="{face}" fill="{{{{BODY}}}}"/>')
     A(f'<path d="{face}" fill="url(#{uid}face)"/>')
     # diffuser / lower bumper
@@ -181,6 +187,23 @@ def vehicle(name, w, l, spec):
     # shoulder crease: a soft light line inset from the outline (left side brighter)
     A(f'<path d="{inner}" transform="translate({f(shift)} 0)" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="1.1" filter="url(#{uid}b1)"/>')
 
+    # ---------- gloss: clear-coat reflections (sun upper-left) ----------
+    A(f'<g clip-path="url(#{uid}bodyc)">'
+      f'<path d="M {f(c - hw*1.0)} {f(l*0.07)} L {f(c + hw*0.15)} {f(l*0.015)} L {f(c + hw*0.55)} {f(l*0.1)} L {f(c - hw*0.55)} {f(l*0.21)} Z" fill="#fff" opacity=".13" filter="url(#{uid}b2)"/>'
+      f'<path d="M {f(c - hw*0.95)} {f(l*0.84)} L {f(c + hw*0.3)} {f(l*0.8)} L {f(c + hw*0.6)} {f(l*0.86)} L {f(c - hw*0.6)} {f(l*0.93)} Z" fill="#fff" opacity=".09" filter="url(#{uid}b2)"/>'
+      f'<rect x="{f(c - hw*1.02)}" y="0" width="{f(hw*0.2)}" height="{f(l)}" fill="#fff" opacity=".10" filter="url(#{uid}b2)"/>'
+      f'<rect x="{f(c + hw*0.84)}" y="0" width="{f(hw*0.2)}" height="{f(l)}" fill="#000" opacity=".16" filter="url(#{uid}b2)"/>'
+      f'</g>')
+    # SUV-style dark wheel-arch cladding and sills
+    if spec.get('cladding'):
+        A(f'<g clip-path="url(#{uid}bodyc)">')
+        for ay in spec['axles']:
+            for sx in (-1, 1):
+                A(f'<ellipse cx="{f(c + sx*hw)}" cy="{f(l*ay)}" rx="{f(hw*0.17)}" ry="{f(l*0.088)}" fill="#16181b"/>')
+        for sx in (-1, 1):
+            A(f'<rect x="{f(c + sx*hw - (2.6 if sx > 0 else 0))}" y="{f(l*spec["axles"][0])}" width="2.6" height="{f(l*(spec["axles"][1]-spec["axles"][0]))}" fill="#16181b"/>')
+        A('</g>')
+
     # ---------- wheel-arch volume ----------
     for ay in spec['axles']:
         A(f'<ellipse cx="{f(c - hw*0.74)}" cy="{f(l*ay)}" rx="{f(hw*0.2)}" ry="{f(l*0.075)}" fill="url(#{uid}spec)" opacity=".55"/>')
@@ -202,6 +225,15 @@ def vehicle(name, w, l, spec):
                 A(f'<line x1="{f(vx - 3.2)}" y1="{f(yy)}" x2="{f(vx + 3.2)}" y2="{f(yy)}" stroke="#2c2f33" stroke-width=".6"/>')
     # bonnet centre ridge catches the light
     A(f'<path d="M {f(c - 1.2)} {f(l*0.04)} Q {f(c - 1.6)} {f(l*ws0*0.6)} {f(c - 1.2)} {f(l*ws0 - 4)}" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="2.2" filter="url(#{uid}b1)"/>')
+    # front bumper split + grille
+    A(f'<path d="M {f(c - hw*0.82)} {f(l*0.05)} Q {f(c)} {f(l*0.032)} {f(c + hw*0.82)} {f(l*0.05)}" fill="none" stroke="#000" stroke-opacity=".22" stroke-width=".7"/>')
+    gr = spec.get('grille', 'slim')
+    gw = {'slim': 0.42, 'wide': 0.62, 'tall': 0.56}[gr]
+    gh = {'slim': 2.0, 'wide': 2.6, 'tall': 3.6}[gr]
+    A(f'<rect x="{f(c - hw*gw)}" y="{f(l*0.028)}" width="{f(hw*gw*2)}" height="{f(gh)}" rx="{f(gh/2)}" fill="#0b0c0e"/>')
+    for k in range(1, 6):
+        xx = c - hw*gw + k * hw*gw*2/6
+        A(f'<line x1="{f(xx)}" y1="{f(l*0.028 + 0.4)}" x2="{f(xx)}" y2="{f(l*0.028 + gh - 0.4)}" stroke="#2b2e33" stroke-width=".55"/>')
     # front intake (visible lip of the nose)
     A(f'<path d="M {f(c - hw*0.44)} {f(l*0.012)} Q {f(c)} {f(-0.6)} {f(c + hw*0.44)} {f(l*0.012)} L {f(c + hw*0.38)} {f(l*0.026)} Q {f(c)} {f(l*0.016)} {f(c - hw*0.38)} {f(l*0.026)} Z" fill="#0b0c0e" opacity=".9"/>')
     # specular highlight on the bonnet (sun upper-left)
@@ -246,6 +278,8 @@ def vehicle(name, w, l, spec):
     A(f'<path d="{gh}" fill="#000" opacity=".38" filter="url(#{uid}b2)" transform="translate(2.6 3)"/>')
     A(f'<clipPath id="{uid}ghc"><path d="{gh}"/></clipPath>')
     A(f'<path d="{gh}" fill="url(#{uid}glass)"/>')
+    if spec.get('chrome'):
+        A(f'<path d="{gh}" fill="none" stroke="#d9dee3" stroke-opacity=".55" stroke-width=".9"/>')
     # rear glass slightly different tone
     A(f'<g clip-path="url(#{uid}ghc)"><rect x="0" y="{f(l*rf1)}" width="{f(w)}" height="{f(l*(rg1-rf1)+4)}" fill="url(#{uid}glassR)"/>'
       # sky reflections: soft diagonal bands across windscreen and rear glass
@@ -361,13 +395,13 @@ def vehicle(name, w, l, spec):
 
 
 # ======================= the cars =======================
-# Body sizes (units) match js/config.js: player 98×228, coupe 96×226,
-# sedan 92×232, hatch 88×200, suv 98×240, van 100×262, truck 116×400.
+# Body sizes (units) match js/config.js: player 87×228, coupe 85×226,
+# sedan 81×232, hatch 78×200, suv 88×240, van 90×262, truck 105×400.
 
 SPORT_PROFILE = [(0.0, 0.36), (0.008, 0.62), (0.03, 0.82), (0.07, 0.93), (0.13, 0.985), (0.2, 1.0), (0.28, 0.965),
                  (0.4, 0.9), (0.54, 0.92), (0.66, 0.99), (0.76, 1.0), (0.86, 0.975), (0.93, 0.93), (0.975, 0.84), (0.995, 0.66), (1.0, 0.4)]
 
-vehicle('player', 98, 228, dict(
+vehicle('player', 87, 228, dict(
     profile=SPORT_PROFILE, axles=(0.2, 0.77), tyreW=10, tyreOut=2.2,
     cabin=(0.37, 0.48, 0.63, 0.75), cabinW=(0.72, 0.54, 0.5), cPillar=4,
     glassRoof=True, roofFill='#141518', sideIntake=True, spoiler='wing', bow=1.5,
@@ -378,22 +412,22 @@ vehicle('player', 98, 228, dict(
 
 COUPE_PROFILE = [(0.0, 0.42), (0.01, 0.66), (0.035, 0.84), (0.08, 0.92), (0.16, 0.95), (0.26, 0.93), (0.42, 0.9),
                  (0.58, 0.95), (0.7, 1.0), (0.8, 1.0), (0.9, 0.97), (0.96, 0.9), (0.99, 0.74), (1.0, 0.48)]
-vehicle('coupe', 96, 226, dict(
+vehicle('coupe', 85, 226, dict(
     profile=COUPE_PROFILE, axles=(0.19, 0.76), tyreW=9.5, tyreOut=1.8, bow=1.4,
     cabin=(0.38, 0.49, 0.62, 0.76), cabinW=(0.7, 0.56, 0.46), cPillar=6,
-    spoiler='lip', tailTop='bar', tailFace='bar', exhausts=(-0.42, 0.42), diffuser=True,
+    spoiler='lip', tailTop='bar', tailFace='bar', exhausts=(-0.42, 0.42), diffuser=True, grille='wide',
     band=9, doorSeams=(0.0, 0.92), handles=(0.65,), sideIntake=True,
 ))
 
-vehicle('sedan', 92, 232, dict(
+vehicle('sedan', 81, 232, dict(
     profile=[(0.0, 0.5), (0.01, 0.7), (0.035, 0.87), (0.08, 0.96), (0.16, 0.99), (0.26, 0.98), (0.45, 0.965), (0.65, 0.975),
              (0.79, 0.99), (0.9, 0.97), (0.96, 0.92), (0.99, 0.78), (1.0, 0.5)],
     axles=(0.18, 0.79), cabin=(0.3, 0.4, 0.63, 0.74), cabinW=(0.78, 0.64, 0.66), cPillar=3.5, bow=1.1,
-    fin=True, tailTop='L', tailFace='split', exhausts=(-0.55,), spoiler='lip',
+    fin=True, tailTop='L', tailFace='split', exhausts=(-0.55,), spoiler='lip', chrome=True, grille='wide',
     doorSeams=(0.0, 0.48, 1.0), handles=(0.32, 0.82),
 ))
 
-vehicle('hatch', 88, 200, dict(
+vehicle('hatch', 78, 200, dict(
     profile=[(0.0, 0.56), (0.012, 0.74), (0.04, 0.89), (0.09, 0.97), (0.2, 0.995), (0.5, 0.975), (0.78, 0.995), (0.91, 0.975),
              (0.965, 0.92), (0.992, 0.8), (1.0, 0.6)],
     axles=(0.17, 0.8), cabin=(0.27, 0.38, 0.75, 0.86), cabinW=(0.8, 0.68, 0.74), cPillar=5,
@@ -401,15 +435,15 @@ vehicle('hatch', 88, 200, dict(
     doorSeams=(0.0, 0.5, 1.0), handles=(0.3, 0.78), bPillar=0.45,
 ))
 
-vehicle('suv', 98, 240, dict(
+vehicle('suv', 88, 240, dict(
     profile=[(0.0, 0.66), (0.008, 0.8), (0.025, 0.92), (0.06, 0.985), (0.2, 1.0), (0.5, 0.99), (0.8, 1.0), (0.94, 0.99),
              (0.985, 0.93), (0.999, 0.78), (1.0, 0.68)],
     axles=(0.18, 0.8), tyreW=11, tyreOut=1.8, cabin=(0.24, 0.33, 0.82, 0.88), cabinW=(0.8, 0.72, 0.78), cPillar=4,
-    rails=True, sunroof=True, fin=True, wiper=True, tailTop='vert', tailFace='split', exhausts=(-0.5,), band=11,
+    rails=True, sunroof=True, fin=True, wiper=True, tailTop='vert', tailFace='split', exhausts=(-0.5,), band=11, cladding=True, grille='tall',
     doorSeams=(0.0, 0.42, 0.95), handles=(0.25, 0.7), bonnetLines=True,
 ))
 
-vehicle('van', 100, 262, dict(
+vehicle('van', 90, 262, dict(
     profile=[(0.0, 0.7), (0.01, 0.86), (0.03, 0.96), (0.08, 1.0), (0.5, 1.0), (0.96, 1.0), (0.99, 0.96), (1.0, 0.86)],
     axles=(0.15, 0.82), tyreW=11, cabin=(0.12, 0.2, 0.96, 0.975), cabinW=(0.86, 0.86, 0.86), cPillar=2,
     tailTop='vert', tailFace='split', exhausts=(-0.55,), band=12, faceW=(0.94, 0.9), bonnetLines=False,
@@ -419,7 +453,7 @@ vehicle('van', 100, 262, dict(
 
 # Box truck: cab + cargo body, same lighting and finish as the cars.
 def truck():
-    name, w, l = 'truck', 116, 400
+    name, w, l = 'truck', 105, 400
     uid = 'tr'
     c, hw = w / 2, w / 2
     out = []
