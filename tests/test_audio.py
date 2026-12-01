@@ -85,14 +85,12 @@ async def main():
         # ---------- a real near miss in the game ----------
         await page.wait_for_timeout(400)
         before = (await A())['stats']['played'].get('near', 0)
-        lane = await ev('LongDrive.game.player.lane')
         cid = await ev(f"{ADD_CAR}('hatch', 0, 42, 10)")
-        for _ in range(600):
-            gap = await ev(f"(()=>{{const g=LongDrive.game;const c=g.traffic.cars.find(x=>x.id==={cid});return c?(c.z-g.dist-2-2.28)/(g.speed-c.v):-1}})()")
-            if 0 < gap < 0.4:
-                await page.keyboard.press('ArrowLeft' if lane > 0 else 'ArrowRight'); break
-            await page.wait_for_timeout(4)
-        await page.wait_for_timeout(900)
+        await ev(f"LongDrive.game.testDodge = {{ id: {cid}, ttc: 0.09 }}")
+        for _ in range(80):
+            if await ev(f"(()=>{{const c=LongDrive.game.traffic.cars.find(x=>x.id==={cid});return !c||(c.enc&&c.enc.done)}})()"): break
+            await page.wait_for_timeout(50)
+        await page.wait_for_timeout(300)
         check('a genuine near miss plays the near-miss whoosh', (await A())['stats']['played'].get('near', 0) == before + 1 and await ev('LongDrive.game.scoring.nearMisses') >= 1)
 
         # ---------- Ghost ----------
@@ -105,17 +103,15 @@ async def main():
         await page.wait_for_timeout(2600)
         s = await A()
         check('Ghost expiry: expiry sound, hum stopped', s['stats']['played'].get('ghostOff', 0) == e0.get('ghostOff', 0) + 1 and not s['ghostHum'])
-        await ev("LongDrive.game.ghost.charges = 0; LongDrive.game.ghost.energy = 2")
-        lane = await ev('LongDrive.game.player.lane')
+        await ev("LongDrive.game.ghost.charges = 0; LongDrive.game.ghost.energy = LongDrive.game.ghost.need - 1")
         cid = await ev(f"{ADD_CAR}('hatch', 0, 42, 10)")
-        for _ in range(600):
-            gap = await ev(f"(()=>{{const g=LongDrive.game;const c=g.traffic.cars.find(x=>x.id==={cid});return c?(c.z-g.dist-2-2.28)/(g.speed-c.v):-1}})()")
-            if 0 < gap < 0.4:
-                await page.keyboard.press('ArrowLeft' if lane > 0 else 'ArrowRight'); break
-            await page.wait_for_timeout(4)
-        await page.wait_for_timeout(900)
+        await ev(f"LongDrive.game.testDodge = {{ id: {cid}, ttc: 0.09 }}")
+        for _ in range(80):
+            if await ev(f"(()=>{{const c=LongDrive.game.traffic.cars.find(x=>x.id==={cid});return !c||(c.enc&&c.enc.done)}})()"): break
+            await page.wait_for_timeout(50)
+        await page.wait_for_timeout(300)
         s = await A()
-        check('3rd near miss of a cycle: charge-earned reward sound', s['stats']['played'].get('ghostCharge', 0) >= 1 and await ev('LongDrive.game.ghost.charges') == 1)
+        check('last near miss of a cycle: charge-earned reward sound', s['stats']['played'].get('ghostCharge', 0) >= 1 and await ev('LongDrive.game.ghost.charges') == 1)
         check('Ghost economy untouched by sound (1 charge stored, energy reset)', await ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.energy]') == [1, 0])
 
         # ---------- pause / resume ----------
@@ -215,6 +211,53 @@ async def main():
         await page.wait_for_timeout(400)
         check('app visible again: audio resumes (still paused until the player resumes)', (await A())['ctx'] == 'running' and await ev('LongDrive.state.current') == 'paused')
         check('no page errors', not errs, '; '.join(errs))
+
+        # ---------- Stage 2.3: sound check panel (fresh launch, first gesture = a test button) ----------
+        ctx2 = await b.new_context(viewport={'width': 393, 'height': 852}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        # Pretend to be Safari 17+: an audio-session object the game must set to "playback" (never "ambient").
+        await ctx2.add_init_script("Object.defineProperty(navigator, 'audioSession', { value: { type: 'auto' }, configurable: true });")
+        pg = await ctx2.new_page(); ev2 = pg.evaluate; errs2 = []; pg.on('pageerror', lambda e: errs2.append(str(e)))
+        await pg.add_init_script(NO_SPLASH)
+        await pg.goto(BASE + '?debug=1'); await pg.wait_for_timeout(2500)
+        D = lambda: ev2('LongDrive.audio.diagnostics()')
+        d = await D()
+        check('audio session declared as "playback" (not "ambient", which the silent switch mutes)', await ev2('navigator.audioSession.type') == 'playback' and d['session'] == 'playback', str(d['session']))
+        check('before any tap: diagnostics report files loaded, not unlocked', d['files'] == 20 and d['filesTotal'] == 20 and not d['unlocked'] and d['errors'] == [], str(d))
+        await pg.click('#hud-sound'); await pg.wait_for_timeout(400)
+        txt = await ev2("document.getElementById('snd-diag').textContent")
+        check('sound panel shows the diagnostics (files, context, unlock, session, output, playing, errors)',
+              all(k in txt for k in ('FILES', '20/20', 'CONTEXT', 'SESSION', 'playback', 'OUTPUT', 'PLAYING', 'ERRORS')), txt.replace('\n', ' | '))
+        await pg.click('[data-test=tone]'); await pg.wait_for_timeout(250)
+        d = await D()
+        check('"Test tone" unlocks audio (a tap on the panel is a real gesture) and plays an oscillator tone', d['unlocked'] and d['context'] == 'running' and d['lastTest'].startswith('tone') and 'running' in d['lastTest'], d['lastTest'])
+        m = await ev2('window.__m = LongDrive.audio.meter(); 0')
+        await pg.click('[data-test=tone]'); await pg.wait_for_timeout(500)
+        r = await ev2('window.__m.stop()')
+        check('…and the tone really reaches the output (analyser on the final mix)', r['peak'] > 0.05, f"peak {r['peak']:.3f}")
+        await pg.click('[data-test=engine]'); await pg.wait_for_timeout(500)
+        d = await D()
+        check('"Engine" test plays the engine loop (revs up and back)', 'test engine' in d['playing'], str(d['playing']))
+        await pg.wait_for_timeout(3200)
+        check('…and stops by itself after ~3 s', 'test engine' not in (await D())['playing'])
+        n0 = (await ev2('LongDrive.audio.debugState()'))['stats']['played'].get('near', 0)
+        await pg.click('[data-test=near]'); await pg.wait_for_timeout(150)
+        s1 = await ev2('LongDrive.audio.debugState()')
+        check('"Near miss" test plays the near-miss whoosh', s1['stats']['played'].get('near', 0) == n0 + 1 or 'near' in (await D())['playing'])
+        g0 = s1['stats']['played'].get('ghostOn', 0)
+        await pg.click('[data-test=ghost]'); await pg.wait_for_timeout(300)
+        d = await D()
+        check('"Ghost" test plays activation + hum', (await ev2('LongDrive.audio.debugState()'))['stats']['played'].get('ghostOn', 0) == g0 + 1 and 'test engine' in d['playing'], str(d['playing']))
+        check('sound check never starts a run', await ev2('LongDrive.state.current') == 'ready')
+        await pg.click('#snd-mute'); await pg.wait_for_timeout(200)
+        txt = await ev2("document.getElementById('snd-diag').textContent")
+        check('diagnostics show MUTED when muted', 'MUTED' in txt)
+        await pg.click('#snd-mute')
+        await pg.fill('#snd-sfx', '0'); await pg.dispatch_event('#snd-sfx', 'input'); await pg.wait_for_timeout(700)
+        check('effects volume 0 is reported (explains silence)', 'effects 0%' in await ev2("document.getElementById('snd-diag').textContent"))
+        await pg.fill('#snd-sfx', '80'); await pg.dispatch_event('#snd-sfx', 'input')
+        await pg.screenshot(path=os.path.join(OUT, 'sound-check.png'))
+        check('no errors in the sound check', not errs2 and (await D())['errors'] == [], '; '.join(errs2) + str((await D())['errors']))
+        await ctx2.close()
         await b.close()
 
     bad = results.count(False)

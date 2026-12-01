@@ -24,6 +24,20 @@ export function createPlayer(pcfg, laneWidth) {
       p.bump = 0;
     },
 
+    /** Start a one-lane change (dir −1 left, +1 right), or bump at the road edge. */
+    steer(dir) {
+      const next = p.lane + dir;
+      if (next < 0 || next > 2) {
+        p.bump = 1; // edge of the road: small nudge, no movement
+        p.bumpDir = dir;
+      } else {
+        p.lane = next;
+        p.fromLat = p.lat;
+        p.toLat = (next - 1) * laneWidth;
+        p.t = 0;
+      }
+    },
+
     /** @param lanes input lane buffer ({ take() }) or null to ignore input */
     update(dt, lanes) {
       p.prevLat = p.lat;
@@ -33,17 +47,7 @@ export function createPlayer(pcfg, laneWidth) {
         const intent = lanes.take();
         if (intent) {
           p.lastLatency = performance.now() - intent.recv;
-          const dir = intent.dir === 'left' ? -1 : 1;
-          const next = p.lane + dir;
-          if (next < 0 || next > 2) {
-            p.bump = 1; // edge of the road: small nudge, no movement
-            p.bumpDir = dir;
-          } else {
-            p.lane = next;
-            p.fromLat = p.lat;
-            p.toLat = (next - 1) * laneWidth;
-            p.t = 0;
-          }
+          p.steer(intent.dir === 'left' ? -1 : 1);
         }
       }
 

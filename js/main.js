@@ -44,8 +44,17 @@ const hud = createHud(document.getElementById('ui'), {
   onMusic: (v) => { audio.setMusic(v); hud.setSound(audio.settings); },
   onMute: () => { audio.toggleMute(); hud.setSound(audio.settings); },
   onUi: () => audio.ui('tap'),
-  onSoundPanel: () => input.lanes.clear(),
+  onSoundPanel: (open) => {
+    input.lanes.clear();
+    clearInterval(diagTimer);
+    if (open) {
+      hud.setDiag(audio.diagnostics());
+      diagTimer = setInterval(() => hud.setDiag(audio.diagnostics()), 400);
+    }
+  },
+  onTest: (kind) => { audio.test(kind).then(() => hud.setDiag(audio.diagnostics())); },
 });
+let diagTimer = 0;
 hud.setSound(audio.settings);
 audio.music.start(); // optional music: begins after the first tap, if its volume is above 0
 
@@ -232,7 +241,7 @@ function render(alpha) {
   }
   game.render(renderer.ctx, state.is(STATES.PAUSED) ? 1 : alpha);
   const ph = game.ghost;
-  hud.setGhost(ph.charges, ph.capacity, ph.energy, ph.active, ph.active ? Math.max(0, ph.left) / PH.durationSec : 0, ph.relock > 0);
+  hud.setGhost(ph.charges, ph.capacity, ph.energy, ph.active, ph.active ? Math.max(0, ph.left) / PH.durationSec : 0, ph.relock > 0, ph.need);
   const s = game.scoring;
   hud.update(performance.now(), state.is(STATES.READY) ? 0 : s.score, storage.data.best, s.combo, game.runTime, state.is(STATES.PLAYING));
   if (debug) debug.render(alpha);
@@ -363,7 +372,7 @@ async function boot() {
     game.hooks.nearMiss = (points, combo, lat) => {
       const v = game.view;
       const side = lat < game.player.lat ? -1 : 1;
-      hud.popup(points, v.x(game.player.lat + side * 2.6, 0), v.Yp - v.H * 0.1);
+      hud.popup(points, v.x(game.player.lat, 0), v.Yp - v.H * 0.21, `NEAR MISS +${points}`, 'lime');
       audio.nearMiss(combo, side);
     };
     game.resize(renderer.ctx, renderer.view.width, renderer.view.height);

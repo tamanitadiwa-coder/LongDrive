@@ -4,7 +4,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE   # same sub-path as GitHub Pages
-VER = '0.3.0'
+VER = '0.3.1'
 CACHE = f'longdrive-v{VER}'
 results = []
 
@@ -204,23 +204,33 @@ async def main():
         bx = await page.locator('#btn-resume').bounding_box()
         await tap(cdp, bx['x'] + 40, bx['y'] + 20); await page.wait_for_timeout(200)
         check('touch: resume button works', await ev("LongDrive.state.current") == 'playing')
-        # near miss through the real game: scripted late dodge by touch
+        # near misses in the live game (Stage 2.3 strict rules)
         await ev("LongDrive.game.traffic.cars.length = 0")
-        await ev("""(() => { const g = LongDrive.game; const l = g.player.lane; const c = { id: 2e9, type: 'hatch', color: 'blue', lane: l,
-          lat: (l - 1) * 3.6, len: 4, w: 1.76, z: g.dist + 45, prevZ: g.dist + 45, v: 10, threat: false, close: false, passed: false };
-          g.traffic.cars.push(c); })()""")
+        add_car = """((id, dz) => { const g = LongDrive.game; const l = g.player.lane; g.traffic.cars.push({ id, type: 'hatch', color: 'blue', lane: l,
+          lat: (l - 1) * 3.6, len: 4, w: 1.56, z: g.dist + dz, prevZ: g.dist + dz, v: 10, passed: false }); })"""
+        # 1) a comfortable real touch swipe (~0.4 s before contact) is NOT a near miss
+        await ev(f"{add_car}(2e9, 45)")
         nm0 = await ev('LongDrive.game.scoring.nearMisses')
         dodged = False
         for _ in range(400):
-            gap = await ev("(()=>{const g=LongDrive.game;const c=g.traffic.cars.find(x=>x.id===2e9);return c?(c.z-g.dist-2-2.28)/(g.speed-c.v):-1})()")
-            if 0 < gap < 0.42:
+            ttc = await ev("(()=>{const g=LongDrive.game;const c=g.traffic.cars.find(x=>x.id===2e9);return c?(c.z-g.dist-(4+4.56)/2*0.92)/(g.speed-c.v):-1})()")
+            if 0 < ttc < 0.6:
                 ln = await lane()
                 await swipe(cdp, 200, 500, -30 if ln > 0 else 30, 0, steps=1, delay=0); dodged = True; break
             await page.wait_for_timeout(5)
-        await page.wait_for_timeout(900)
-        nm1 = await ev('LongDrive.game.scoring.nearMisses')
-        check('near miss: late dodge detected in the live game', dodged and nm1 == nm0 + 1 and await ev("LongDrive.state.current") == 'playing', f'{nm0} → {nm1}')
-        check('near miss: "+points" pop-up shown', await ev("[...document.querySelectorAll('.popup')].some(p => p.classList.contains('go') && /^\\+\\d+$/.test(p.textContent))"))
+        await page.wait_for_timeout(1000)
+        enc = await ev('LongDrive.game.lastEncounter')
+        check('near miss: a comfortable touch-swipe dodge (~0.5 s spare) does not count', dodged and await ev('LongDrive.game.scoring.nearMisses') == nm0
+              and enc['verdict'] != 'near' and await ev("LongDrive.state.current") == 'playing', str(enc))
+        # 2) a last-moment swerve (perfectly timed by the test, 0.09 s before contact) is one genuine near miss
+        await ev(f"{add_car}(2e9 + 1, 45); LongDrive.game.testDodge = {{ id: 2e9 + 1, ttc: 0.09 }}")
+        for _ in range(100):
+            if await ev("(()=>{const c=LongDrive.game.traffic.cars.find(x=>x.id===2e9+1);return !c||(c.enc&&c.enc.done)})()"): break
+            await page.wait_for_timeout(50)
+        await page.wait_for_timeout(100)
+        enc = await ev('LongDrive.game.lastEncounter')
+        check('near miss: last-moment swerve counts exactly once in the live game', await ev('LongDrive.game.scoring.nearMisses') == nm0 + 1 and enc['verdict'] == 'near', str(enc))
+        check('near miss: distinctive "NEAR MISS +points" pop-up shown', await ev("[...document.querySelectorAll('.popup')].some(p => p.classList.contains('go') && p.classList.contains('nm') && /^NEAR MISS \\+\\d+$/.test(p.textContent))"))
         await touch(cdp, 'touchStart', [(100, 500)]); await touch(cdp, 'touchStart', [(100, 500), (300, 500)])
         await touch(cdp, 'touchMove', [(100, 500), (340, 500)]); await touch(cdp, 'touchEnd', []); await page.wait_for_timeout(150)
         check('two fingers: no errors', not errors, '; '.join(errors))
@@ -243,7 +253,7 @@ async def main():
         scope = await ev('navigator.serviceWorker.getRegistration().then(r=>r.scope)')
         check('sw: scope is /LongDrive/', scope.endswith('/LongDrive/'), scope)
         cached = await ev(f"caches.open('{CACHE}').then(c=>c.keys()).then(k=>k.length)")
-        check('sw: all 74 core files cached (code, art, sound, fonts)', cached == 74, str(cached))
+        check('sw: all 75 core files cached (code, art, sound, fonts)', cached == 75, str(cached))
         await ctx.set_offline(True)
         await page.goto(BASE + '?sw=1&debug=1'); await page.wait_for_timeout(1800)
         check('offline: game loads, art decodes, start screen ready', await ev("!!window.LongDrive && LongDrive.state.current === 'ready' && !!LongDrive.game") and not errors, '; '.join(errors))

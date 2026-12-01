@@ -53,7 +53,8 @@ export function createGame(assets) {
     ghost: {
       capacity: 1,   // storage: max charges held (unlocked through career progression)
       charges: 0,    // charges held now — every run starts with none
-      energy: 0,     // near-miss energy 0..2 (the 3rd completes a cycle)
+      energy: 0,     // genuine near misses toward the next charge (0 … need−1)
+      need: 3,       // near misses needed for the next charge: 3, 4, 5 … (+1 per charge used)
       earned: 0,     // charges earned this run
       wasted: 0,     // cycles completed while storage was full (no charge stored)
       active: false,
@@ -75,7 +76,7 @@ export function createGame(assets) {
   g.levelAt = levelAt;
 
   // ---------- Screen-dependent resources ----------
-  let haze = null, vignette = null, iceEdge = null;
+  let haze = null, vignette = null, iceEdge = null, limeL = null, limeR = null;
   const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   g.resize = (ctx, W, H) => {
     view.resize(W, H);
@@ -89,6 +90,12 @@ export function createGame(assets) {
     iceEdge = ctx.createRadialGradient(W / 2, H * 0.62, Math.min(W, H) * 0.32, W / 2, H * 0.62, Math.max(W, H) * 0.75);
     iceEdge.addColorStop(0, 'rgba(111,227,255,0)');
     iceEdge.addColorStop(1, 'rgba(111,227,255,1)');
+    limeL = ctx.createLinearGradient(0, 0, W * 0.22, 0);
+    limeL.addColorStop(0, 'rgba(198,255,0,1)');
+    limeL.addColorStop(1, 'rgba(198,255,0,0)');
+    limeR = ctx.createLinearGradient(W, 0, W * 0.78, 0);
+    limeR.addColorStop(0, 'rgba(198,255,0,1)');
+    limeR.addColorStop(1, 'rgba(198,255,0,0)');
   };
 
   // ---------- Lifecycle ----------
@@ -108,6 +115,7 @@ export function createGame(assets) {
     gh.active = false;
     gh.left = gh.grace = gh.relock = gh.burst = gh.endBurst = 0;
     gh.used = 0;
+    gh.need = needFor(0);
     latHist.fill(0);
     player.reset();
     scoring.reset();
@@ -146,11 +154,13 @@ export function createGame(assets) {
    * cycle: exactly one charge is stored if there is room, and the meter
    * resets to 0 either way (full storage → nothing stored, no overflow).
    */
+  const needFor = (used) => ghcfg.energyBase + ghcfg.energyStepPerUse * used;
+
   function addGhostEnergy() {
     const gh = g.ghost;
     gh.energy += 1;
     let evt = 'energy';
-    if (gh.energy >= ghcfg.energyPerCharge) {
+    if (gh.energy >= gh.need) {
       gh.energy = 0;
       if (gh.charges < gh.capacity) {
         gh.charges += 1;
@@ -170,6 +180,7 @@ export function createGame(assets) {
     if (g.mode !== 'run' || gh.active || gh.charges <= 0 || gh.relock > 0) return false;
     gh.charges -= 1;
     gh.used += 1;
+    gh.need = needFor(gh.used); // the next charge costs one more near miss
     gh.active = true;
     gh.left = ghcfg.durationSec;
     gh.grace = 0;
@@ -252,6 +263,7 @@ export function createGame(assets) {
     const metres = g.speed * wdt;
     g.dist += metres;
 
+    if (g.mode === 'run') runTestDodge();
     player.update(wdt || dt * 0.0001, g.mode === 'run' ? lanes : null);
     env.update(g.dist);
     traffic.update(wdt, g.dist, g.runTime, levelAt(g.runTime), speedAt, P.l, g.mode === 'run' && g.trafficEnabled);
@@ -263,57 +275,139 @@ export function createGame(assets) {
     if (g.mode !== 'run') return;
     scoring.update(dt, metres);
     updateGhost(dt);
-    checkTraffic();
+    checkTraffic(dt);
   };
 
-  function checkTraffic() {
-    const sc = CONFIG.scoring;
+  // ---------- Near misses (Stage 2.3: strict) ----------
+  // Every car is judged ONCE per encounter, from the real collision boxes
+  // and their relative motion, sub-sampled between simulation steps:
+  //
+  //   longitudinal window  — when the two boxes overlap front-to-back
+  //   lateral window       — when the two boxes overlap side-to-side
+  //   collision            — both at the same time (crash, or Ghost pass-through)
+  //   time margin          — the gap in time between the two windows: how much
+  //                          later (or earlier) the swerve would have hit
+  //   closest approach     — smallest distance between the two boxes
+  //
+  // A GENUINE near miss: you were on a collision course with this car (its
+  // lateral window touched yours), escaped (or cut in) with a time margin of
+  // at most nearMiss.maxMarginSec, and the boxes passed within
+  // nearMiss.maxGapM of each other — without touching. Ordinary passes and
+  // side-by-side close passes are never on a collision course: no reward.
+  const NM = CONFIG.nearMiss;
+  const SUB = 4; // sub-samples per step for the closest approach
+  g.lastEncounter = null;
+  g.encounters = { near: 0, close: 0, pass: 0, collision: 0 };
+
+  function boxGap(gx, gz) {
+    if (gx > 0 && gz > 0) return Math.hypot(gx, gz);
+    return Math.max(gx, gz); // ≤ 0 means touching/overlapping
+  }
+
+  function checkTraffic(dt) {
     const pw = P.w, pl = P.l;
     const cars = traffic.cars;
+    const t1 = g.runTime, t0 = t1 - dt;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
+      const Lh = ((c.len + pl) / 2) * HIT_L;
+      const Wh = ((c.w + pw) / 2) * HIT_W;
       const d = c.z - g.dist;
-      const dLat = Math.abs(c.lat - player.lat);
+      const dPrev = c.prevZ - g.prevDist;
+      const gx = Math.abs(c.lat - player.lat) - Wh;
+      const gxPrev = Math.abs(c.lat - player.prevLat) - Wh;
+      const gz = Math.abs(d) - Lh;
+      const gzPrev = Math.abs(dPrev) - Lh;
+      const rel = g.speed - c.v;
+      const enc = c.enc || (c.enc = { latIn: gxPrev <= 0, latExit: -1, latEnter: -1, zIn: false, zStart: -1, zEnd: -1, margin: Infinity, gap: Infinity, done: false });
+
       // Collision (forgiving boxes) — ignored while ghosted
-      if (dLat < (c.w * HIT_W + pw * HIT_W) / 2 && Math.abs(d) < (c.len * HIT_L + pl * HIT_L) / 2) {
+      if (gx < 0 && gz < 0) {
         if (g.ghost.active) {
           c.ghosted = true; // passed through it: no near-miss reward for this car
         } else {
+          enc.done = true;
+          g.encounters.collision++;
+          g.lastEncounter = { verdict: 'collision', margin: 0, gap: 0 };
           crash(c);
           return;
         }
       }
-      const fullLatOverlap = dLat < (c.w + pw) / 2;
-      // Close call: you were heading straight for it moments before impact
-      const gapAhead = d - c.len / 2 - pl / 2;
-      const rel = g.speed - c.v;
-      if (!c.threat && fullLatOverlap && gapAhead > 0 && gapAhead < Math.max(sc.threatMinMetres, rel * sc.threatSec)) {
-        c.threat = true;
+      // While immune, nothing near this car can count (risk-free).
+      if (g.ghost.active && !ghcfg.nearMissDuringGhost && gz < 2 + Math.max(0, rel) * 0.35) c.ghosted = true;
+
+      if (!enc.done) {
+        // closest approach, sub-sampled along the step
+        for (let k = 1; k <= SUB; k++) {
+          const f = k / SUB;
+          const gg = boxGap(gxPrev + (gx - gxPrev) * f, Math.abs(dPrev + (d - dPrev) * f) - Lh);
+          if (gg < enc.gap) enc.gap = gg;
+        }
+        // lateral window edges (interpolated crossing times)
+        const latIn = gx <= 0;
+        if (latIn !== enc.latIn) {
+          const tc = t0 + dt * (gxPrev / (gxPrev - gx || 1e-9));
+          if (latIn) {
+            enc.latEnter = tc;
+            if (enc.zEnd >= 0 && !enc.zIn) enc.margin = Math.min(enc.margin, tc - enc.zEnd); // cut in just behind/after it
+          } else enc.latExit = tc;
+          enc.latIn = latIn;
+        }
+        // longitudinal window edges
+        const zIn = gz <= 0;
+        if (zIn !== enc.zIn) {
+          const tc = t0 + dt * (gzPrev / (gzPrev - gz || 1e-9));
+          if (zIn) {
+            enc.zStart = tc;
+            if (enc.latExit >= 0 && !enc.latIn) enc.margin = Math.min(enc.margin, tc - enc.latExit); // escaped just in time
+          } else enc.zEnd = tc;
+          enc.zIn = zIn;
+        }
       }
-      // Close pass: alongside with very little space between the cars
-      if (Math.abs(d) < (c.len + pl) / 2 && dLat - (c.w + pw) / 2 < sc.closePassGap) c.close = true;
+
       // Pass-by sound cue, timed so the whoosh peaks as the car goes by
       if (!c.whooshed && rel > 2 && d - c.len / 2 < rel * 0.22 + pl / 2) {
         c.whooshed = true;
         if (g.hooks.pass) g.hooks.pass(c.lat - player.lat, rel);
       }
-      // Passed safely — each car can reward at most once (passed flag)
-      if (!c.passed && d + c.len / 2 < -pl / 2) {
+
+      // Judge once: after the car is behind and a cut-in could no longer count.
+      if (!enc.done && enc.zEnd >= 0 && !enc.zIn && t1 - enc.zEnd > NM.maxMarginSec) {
+        enc.done = true;
         c.passed = true;
-        if ((c.threat || c.close) && !c.ghosted) {
-          if (g.ghost.active && !ghcfg.nearMissDuringGhost) {
-            // Risk-free while immune: not a successful near miss (no points, no energy).
-            c.ghosted = true;
-          } else {
-            const pts = scoring.nearMiss();
-            g.nearFlash = 1;
-            g.nearSide = c.lat < player.lat ? -1 : 1;
-            g.cam.vx -= g.nearSide * (reduceMotion ? 0 : 22); // tiny lean away from the car
-            if (g.hooks.nearMiss) g.hooks.nearMiss(pts, scoring.combo, c.lat);
-            addGhostEnergy();
-          }
+        const genuine = enc.margin <= NM.maxMarginSec && enc.gap > 0 && enc.gap <= NM.maxGapM;
+        const verdict = c.ghosted ? 'ghosted' : genuine ? 'near'
+          : (enc.margin <= 0.5 || enc.gap <= NM.maxGapM) ? 'close' : 'pass';
+        g.lastEncounter = { verdict, margin: +enc.margin.toFixed(3), gap: +enc.gap.toFixed(3), type: c.type };
+        if (verdict !== 'ghosted') g.encounters[verdict]++;
+        if (verdict === 'near') {
+          const pts = scoring.nearMiss();
+          g.nearFlash = 1;
+          g.nearSide = c.lat < player.lat ? -1 : 1;
+          g.cam.vx -= g.nearSide * (reduceMotion ? 0 : 30); // a lean away from the car
+          if (g.hooks.nearMiss) g.hooks.nearMiss(pts, scoring.combo, c.lat, g.lastEncounter);
+          addGhostEnergy();
         }
       }
+    }
+  }
+
+  // Test helper (used by the automated tests, ?debug=1 only via main.js):
+  // swerve away from car `id` once its time-to-contact drops to `ttc` seconds —
+  // a perfectly timed player, so the strict detection can be checked exactly.
+  g.testDodge = null;
+  function runTestDodge() {
+    const td = g.testDodge;
+    if (!td) return;
+    const c = traffic.cars.find((x) => x.id === td.id);
+    if (!c) { g.testDodge = null; return; }
+    const Lh = ((c.len + P.l) / 2) * HIT_L;
+    const rel = g.speed - c.v;
+    const ttc = (c.z - g.dist - Lh) / Math.max(rel, 0.01);
+    if (ttc <= td.ttc) {
+      const dir = td.dir || (player.lane > 0 ? -1 : 1);
+      player.steer(dir);
+      g.testDodge = null;
     }
   }
 
@@ -454,6 +548,13 @@ export function createGame(assets) {
     if (g.flash > 0) {
       ctx.fillStyle = `rgba(255,255,255,${(g.flash * 0.5).toFixed(3)})`;
       ctx.fillRect(0, 0, view.W, view.H);
+    }
+    // Genuine near miss: a brief lime glow on the side the car passed
+    if (g.nearFlash > 0 && limeL) {
+      ctx.globalAlpha = g.nearFlash * g.nearFlash * 0.2;
+      ctx.fillStyle = g.nearSide < 0 ? limeL : limeR;
+      ctx.fillRect(g.nearSide < 0 ? 0 : view.W * 0.78, 0, view.W * 0.22, view.H);
+      ctx.globalAlpha = 1;
     }
     // GHOST start: a brief ice-blue glow from the screen edges
     const gb = g.ghost.burst;

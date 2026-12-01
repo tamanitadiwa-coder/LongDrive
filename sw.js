@@ -8,7 +8,7 @@
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'longdrive-v0.3.0';
+const CACHE_VERSION = 'longdrive-v0.3.1';
 
 const CORE_FILES = [
   './',
@@ -55,6 +55,7 @@ const CORE_FILES = [
   './assets/vehicles/truck.webp',
   './assets/vehicles/truck-shadow.webp',
   './assets/audio/audio.json',
+  './assets/audio/silence.mp3',
   './assets/audio/engine-low.mp3',
   './assets/audio/engine-high.mp3',
   './assets/audio/wind.mp3',

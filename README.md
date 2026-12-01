@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.2 (v0.3.0): 3D-rendered vehicles ✓, sound ✓, game-feel polish ✓ (on top of Stage 2.1: Ghost, controller, opening). Automated tests live in [`tests/`](tests/README.md).
+**Status:** Stage 2.3 (v0.3.1): sound playback fix + sound check, strict near misses, escalating Ghost requirement (on top of Stage 2.2: 3D vehicles, sound, game feel). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -13,19 +13,34 @@ HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 Three lanes, endless traffic. Swipe to change lanes, survive as long as you can.
 
 - **Score:** 1 point per metre, plus near-miss bonuses.
-- **Near miss:** dodge a car at the last moment, or squeeze past one with almost no gap, to earn 50 × (combo + 1).
+- **Near miss (strict, Stage 2.3):** only a genuinely dangerous escape counts, for 50 × (combo + 1). See [Near misses](#near-misses).
 - **Combo:** chain near misses within 3.6 s to raise it.
 - **Difficulty:** speed rises from 108 to about 209 km/h, and traffic gets denser with more side-by-side pairs.
 - **Fairness:** every new car is checked before it appears, so the player always has a reachable free lane. Collision boxes are slightly smaller than the cars.
 - **Scenery:** the route blends through coast, cliffs, forest and bridge zones. Everything is anchored to real road distance, so nothing loops.
+
+## Near misses
+
+A near miss is judged once per car, from the real collision boxes and their relative motion (sub-sampled between the 60 Hz steps):
+
+- **Collision:** the boxes overlap. You crash (or pass through it with Ghost active). No reward.
+- **Ordinary pass:** a car in another lane goes by. You were never on a collision course. No reward.
+- **Close pass:** right beside a car, or a dodge with time to spare. No reward.
+- **Genuine near miss:** one reward, when **all** of these hold:
+  - you were on a collision course with the car (its box was in your path);
+  - you escaped it, or cut in just ahead of it, with a **time margin ≤ 0.12 s**. That's how much later (or earlier) the swerve would have hit;
+  - the two boxes passed within **1.8 m** of each other without touching.
+
+Both limits are in `CONFIG.nearMiss`. In practice only a swerve in roughly the last 0.05–0.15 s before contact counts; the window is narrower at higher speed. Each car can reward at most once. With `?debug=1`, the overlay shows the last verdict, its margin and its gap.
 
 ## GHOST
 
 GHOST is a skill-earned emergency ability: for 1.8 s the car turns ghostly (ice-blue aura, short trail) and passes through traffic.
 
 - **Earning:** every run starts with **0 charges and 0/3 energy**.
-  - Each unique near miss fills one segment of the meter.
-  - The **third** stores exactly **one** charge if there's room. The meter resets to 0/3 either way: with storage full, nothing is stored, so there's no overflow.
+  - Each genuine near miss fills one segment of the meter.
+  - A full meter stores exactly **one** charge if there's room. The meter resets either way: with storage full, nothing is stored, so there's no overflow.
+  - **Requirement:** 3 near misses for the first Ghost. After each charge is **used**, the next needs one more: 3, 4, 5, 6 … The meter shows that many segments. Storing charges without using them doesn't raise it, and every run starts again at 3 (`CONFIG.ghost.energyBase`, `energyStepPerUse`).
   - Each car can reward only once. Collisions and driving *through* a car give nothing.
   - Dodges while Ghost is active are risk-free, so they don't count (`CONFIG.ghost.nearMissDuringGhost`).
 - **Activate:** the GHOST button (bottom right), **Shift**, or **L1**.
@@ -41,7 +56,7 @@ GHOST is a skill-earned emergency ability: for 1.8 s the car turns ghostly (ice-
   | 30,000 | 3 (maximum) |
 
   Unlocking storage never grants a charge. Unlocks are permanent, validated on load (never above 3), and backed up. Each run is recorded once.
-- **HUD:** **GHOST charges/storage** (e.g. `GHOST 1/2`) plus a three-segment energy meter. You'll see "+1 GHOST" when a charge is stored and "GHOST FULL" when a cycle completes with storage full.
+- **HUD:** **GHOST charges/storage** (e.g. `GHOST 1/2`) plus an energy meter with one segment per near miss needed (3, 4, 5 …). You'll see "+1 GHOST" when a charge is stored and "GHOST FULL" when a cycle completes with storage full.
 
 ## Vehicles (Stage 2.2)
 
@@ -59,9 +74,11 @@ All sounds are original, synthesised by `tools/gen-audio.py` into local MP3 file
 - **Effects:** passing-car whooshes, near-miss whoosh, collision impact, Ghost activation, Ghost energy hum, Ghost expiry, charge-earned chime, energy ticks, menu sounds and game over.
 - **Music:** an optional original loop. Set Music to 0 to turn it off.
 - **Controls:** the speaker button on the start and game-over screens, or **Sound** on the pause screen, sets effects volume, music volume and mute. Settings are saved in their own key (`longdrive.audio`), separate from your progress.
+- **Sound check:** the same panel has **Test tone** (a pure oscillator, no files needed), **Engine**, **Near miss** and **Ghost** buttons. They work without starting a run, even while paused. Live diagnostics show files loaded, audio state, unlock, audio session, mute and volumes, what's playing, and any errors.
 - **No noise build-up:** each sound has a voice limit and a minimum gap, with slight random variation, and a limiter sits on the output.
 - **Pause and backgrounding:** game sound fades out on pause. Restarting stops leftovers. Leaving the app suspends all audio.
-- **iPhone:** Safari only allows sound after you interact. Sound starts on your first tap or key press, and the game says so in the sound panel. LongDrive follows the ring/silent switch: with the switch on silent, the game is silent, and your own music app keeps playing alongside.
+- **iPhone:** Safari only allows sound after you interact. Sound starts on your first tap or key press, and the game says so in the sound panel.
+- **Silent switch:** v0.3.0 declared an "ambient" audio session, which lets iOS silence the game whenever the ring/silent switch is on. That was most likely why there was no sound. Since v0.3.1 the game declares a "playback" session (iOS 17+), like a video app: it should play with the switch on silent, at media volume. On iOS 16 and older, a silent audio loop started by your first tap does the same job. Side effect: starting the game's sound may pause music playing in another app. This is not yet verified on a physical iPhone.
 
 ## Opening
 

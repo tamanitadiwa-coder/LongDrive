@@ -637,6 +637,13 @@ body {
 }
 
 /* +GHOST pop-up uses the ice accent */
+#hud-popups .popup.nm {
+  color: var(--lime);
+  font-size: 21px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  text-shadow: 0 0 14px rgba(198, 255, 0, 0.45);
+}
 #hud-popups .popup.ice {
   color: var(--ice);
   font-size: 18px;
@@ -844,11 +851,13 @@ body {
 /* Ghost energy: three segments — near misses toward the next charge */
 .ghost-energy {
   display: flex;
-  gap: 4px;
+  gap: 3px;
+  width: 58px;
 }
 .ghost-energy i {
   display: block;
-  width: 14px;
+  flex: 1;
+  min-width: 3px;
   height: 3px;
   border-radius: 1.5px;
   background: rgba(255, 255, 255, 0.16);
@@ -971,4 +980,39 @@ body {
 .sound-open #hud-hint,
 .sound-open #hud-score {
   opacity: 0 !important;
+}
+
+/* Sound panel layout + sound check (Stage 2.3) */
+#scr-sound {
+  gap: 10px;
+}
+.snd-pair,
+.snd-tests {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: min(300px, 86vw);
+}
+.snd-pair .btn,
+.snd-tests .btn {
+  min-width: 0;
+  width: 100%;
+  height: 40px;
+  font-size: 13px;
+}
+.snd-check {
+  margin-top: 6px;
+}
+.snd-diag {
+  width: min(320px, 90vw);
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  font: 10px/1.45 ui-monospace, Menlo, monospace;
+  color: rgba(214, 217, 221, 0.9);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
 }

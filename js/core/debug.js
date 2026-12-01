@@ -74,7 +74,8 @@ export function createDebug({ stage, loop, renderer, state, input, storage, getG
         `cars ${g.traffic.cars.length}  spawned ${g.traffic.stats.spawned}  unfair-rejected ${g.traffic.stats.rejectedUnfair}`,
         `zone ${g.env.zoneAt(g.dist)}  scenery ${g.env.objectCount}  seed ${g.seed}`,
         `lane ${g.player.lane}  input latency ${g.player.lastLatency.toFixed(1)}ms`,
-        `ghost ${g.ghost.charges}/${g.ghost.capacity}  energy ${g.ghost.energy}/3  ${g.ghost.active ? 'ACTIVE ' + g.ghost.left.toFixed(2) + 's' + (g.ghost.grace > 0 ? ' +grace' : '') : 'off'}  earned ${g.ghost.earned} used ${g.ghost.used} full ${g.ghost.wasted}  career ${d.career.score}`,
+        `ghost ${g.ghost.charges}/${g.ghost.capacity}  energy ${g.ghost.energy}/${g.ghost.need}  ${g.ghost.active ? 'ACTIVE ' + g.ghost.left.toFixed(2) + 's' + (g.ghost.grace > 0 ? ' +grace' : '') : 'off'}  earned ${g.ghost.earned} used ${g.ghost.used} full ${g.ghost.wasted}  career ${d.career.score}`,
+        `near ${g.lastEncounter ? g.lastEncounter.verdict + ' margin ' + (isFinite(g.lastEncounter.margin) ? Math.round(g.lastEncounter.margin * 1000) + 'ms' : '—') + ' gap ' + g.lastEncounter.gap.toFixed(2) + 'm' : '—'}  (near ${g.encounters.near} close ${g.encounters.close} pass ${g.encounters.pass})`,
       );
     }
     lines.push(

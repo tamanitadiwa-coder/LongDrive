@@ -133,52 +133,112 @@ function quietRun(seed) {
   check('collision: game over after the slow-motion crash', !!over && over.score === crashed.score);
 }
 
-// ---------- 5. Near miss (late dodge) + combo ----------
+// ---------- 5. Strict near misses (Stage 2.3) + combo ----------
+// testDodge = a perfectly timed player: swerve when the time to contact
+// between the collision boxes drops to `ttc` seconds.
+const NMC = CONFIG.nearMiss;
+function encounter(g, c, maxSec = 12) {
+  for (let i = 0; i < 60 * maxSec && g.mode === 'run' && !(c.enc && c.enc.done); i++) g.update(1 / 60, { take: () => null });
+  return g.lastEncounter;
+}
 {
   const g = quietRun(6);
   const events = [];
   g.hooks.nearMiss = (pts, combo) => events.push([pts, combo]);
   g.hooks.crash = () => events.push(['CRASH']);
-  const q = []; const lanes = { take: () => q.shift() || null };
-  // car 1 straight ahead; dodge late (when the gap is about 0.4 s)
-  placeCar(g, 1, 30, 14);
-  let dodged = false;
-  for (let i = 0; i < 60 * 3; i++) {
-    const c = g.traffic.cars[0];
-    const gap = c ? c.z - g.dist - c.len / 2 - 2.28 : 99;
-    if (!dodged && c && gap < (g.speed - c.v) * 0.4) { q.push({ dir: 'left', recv: 0 }); dodged = true; }
-    g.update(1 / 60, lanes);
-  }
-  check('near miss: late dodge rewarded', events.length === 1 && events[0][0] === 100 && events[0][1] === 1, JSON.stringify(events));
-  // second near miss within window → combo x2
-  placeCar(g, 0, 22, 14);
-  dodged = false;
-  for (let i = 0; i < 60 * 3; i++) {
-    const c = g.traffic.cars.find((x) => !x.passed);
-    const gap = c ? c.z - g.dist - c.len / 2 - 2.28 : 99;
-    if (!dodged && c && gap < (g.speed - c.v) * 0.4) { q.push({ dir: 'right', recv: 0 }); dodged = true; }
-    g.update(1 / 60, lanes);
-  }
-  check('combo: second near miss inside window → x2, +150', events.length === 2 && events[1][1] === 2 && events[1][0] === 150, JSON.stringify(events));
+  // 1) car straight ahead, swerve at the last moment (0.10 s before contact)
+  let c = placeCar(g, 1, 30, 14);
+  g.testDodge = { id: c.id, ttc: 0.10, dir: -1 };
+  let e = encounter(g, c);
+  check('near miss: last-moment swerve (0.10 s before contact) → ONE genuine near miss', events.length === 1 && events[0][0] === 100 && events[0][1] === 1 && e.verdict === 'near', JSON.stringify(e));
+  check('near miss: measured from the boxes — no overlap, within the strict limits', e.gap > 0 && e.gap <= NMC.maxGapM && e.margin <= NMC.maxMarginSec, `gap ${e.gap} m, margin ${e.margin} s`);
+  for (let i = 0; i < 60; i++) g.update(1 / 60, { take: () => null });
+  check('near miss: the same car never rewards twice (1 s more of simulation)', events.length === 1 && c.passed);
+  // 2) second one inside the combo window → x2
+  const first = c;
+  c = placeCar(g, g.player.lane, 16, 14);
+  g.testDodge = { id: c.id, ttc: 0.08, dir: 1 };
+  e = encounter(g, c);
+  check('combo: second genuine near miss inside the window → x2, +150', events.length === 2 && events[1][1] === 2 && events[1][0] === 150, JSON.stringify(events));
   check('score: includes distance + bonuses', g.scoring.score === Math.floor(g.scoring.distancePoints) + 250, `${g.scoring.score}`);
-  // early, relaxed dodge is NOT a near miss
+  // swerving back behind the first car later never re-rewards it
+  for (let i = 0; i < 60 * 2; i++) g.update(1 / 60, { take: () => null });
+  check('near miss: an encounter, once judged, is closed for good (no second reward)', events.length === 2 && first.enc.done);
+
+  // 3) an ordinary late-ish dodge (0.35 s before contact) is safe → no reward
   const g2 = quietRun(8); const ev2 = [];
   g2.hooks.nearMiss = (p) => ev2.push(p);
-  placeCar(g2, 1, 70, 14);
-  q.length = 0; q.push({ dir: 'right', recv: 0 });
-  for (let i = 0; i < 60 * 5; i++) g2.update(1 / 60, lanes);
-  check('near miss: early, relaxed lane change does not count', ev2.length === 0 && g2.mode === 'run');
-  // adjacent-lane traffic passing normally is not a near miss
+  c = placeCar(g2, 1, 30, 14);
+  g2.testDodge = { id: c.id, ttc: 0.35, dir: 1 };
+  e = encounter(g2, c);
+  check('near miss: a comfortable dodge (0.35 s spare) does NOT count', ev2.length === 0 && g2.mode === 'run' && e.verdict !== 'near', JSON.stringify(e));
+  // 4) early, relaxed lane change
+  c = placeCar(g2, g2.player.lane, 70, 14);
+  g2.testDodge = { id: c.id, ttc: 2.0 };
+  e = encounter(g2, c);
+  check('near miss: early, relaxed lane change does not count', ev2.length === 0 && g2.mode === 'run' && e.verdict === 'pass', JSON.stringify(e));
+  // 5) traffic simply passing in other lanes
   const g3 = quietRun(9); const ev3 = [];
   g3.hooks.nearMiss = (p) => ev3.push(p);
-  placeCar(g3, 0, 40, 14); placeCar(g3, 2, 60, 16);
-  for (let i = 0; i < 60 * 5; i++) g3.update(1 / 60, { take: () => null });
-  check('near miss: cars simply passing in other lanes do not count', ev3.length === 0 && g3.mode === 'run');
+  const a1 = placeCar(g3, 0, 40, 14); placeCar(g3, 2, 60, 16);
+  encounter(g3, a1, 8);
+  for (let i = 0; i < 60 * 3; i++) g3.update(1 / 60, { take: () => null });
+  check('near miss: ordinary passes in other lanes do not count', ev3.length === 0 && g3.mode === 'run' && g3.encounters.near === 0 && g3.encounters.pass >= 2, JSON.stringify(g3.encounters));
+  // 6) close pass: changing lanes right beside a car in the next lane (never on a collision course)
+  const g4 = quietRun(11); const ev4 = [];
+  g4.hooks.nearMiss = (p) => ev4.push(p);
+  g4.player.steer(-1); for (let i = 0; i < 30; i++) g4.update(1 / 60, { take: () => null }); // player in lane 0
+  c = placeCar(g4, 2, 6, 14);                     // car in lane 2, about to pass
+  g4.player.steer(1);                             // move to lane 1, right next to it
+  e = encounter(g4, c);
+  check('near miss: a close side-by-side pass (no collision course) does NOT count', ev4.length === 0 && g4.mode === 'run' && e.verdict !== 'near', JSON.stringify(e));
+  // 7) cutting in just ahead of a car you have just passed (0.06 s from a side impact) counts
+  const g5 = quietRun(12); const ev5 = [];
+  g5.hooks.nearMiss = (p) => ev5.push(p);
+  c = placeCar(g5, 0, 20, 14);
+  for (let i = 0; i < 60 * 6 && !(c.enc && c.enc.zEnd >= 0); i++) g5.update(1 / 60, { take: () => null });
+  g5.player.steer(-1);
+  e = encounter(g5, c);
+  check('near miss: cutting in just ahead of a car (inches from a side impact) counts once', ev5.length === 1 && e.verdict === 'near' && g5.mode === 'run', JSON.stringify(e));
+  // 8) …but cutting in with room to spare does not
+  const g6 = quietRun(13); const ev6 = [];
+  g6.hooks.nearMiss = (p) => ev6.push(p);
+  c = placeCar(g6, 0, 20, 14);
+  for (let i = 0; i < 60 * 6 && !(c.enc && c.enc.zEnd >= 0); i++) g6.update(1 / 60, { take: () => null });
+  for (let i = 0; i < 30; i++) g6.update(1 / 60, { take: () => null });
+  g6.player.steer(-1);
+  e = encounter(g6, c);
+  check('near miss: cutting in 0.5 s after passing does not count', ev6.length === 0 && e.verdict !== 'near', JSON.stringify(e));
+  // 9) collision: no reward
+  const g7 = quietRun(14); const ev7 = []; let crashed = false;
+  g7.hooks.nearMiss = (p) => ev7.push(p); g7.hooks.crash = () => { crashed = true; };
+  c = placeCar(g7, 1, 30, 14);
+  g7.testDodge = { id: c.id, ttc: 0.02, dir: -1 }; // too late
+  encounter(g7, c);
+  check('near miss: swerving too late → collision, no reward', crashed && ev7.length === 0 && g7.encounters.collision === 1);
+  // 10) the strict window really is narrow: sweep the swerve timing at 3 closing speeds
+  const sweep = [];
+  for (const [rt, v] of [[0, 20], [0, 12], [300, 14]]) {
+    const row = { rel: 0, near: [], crash: 0 };
+    for (let t = 0.02; t <= 0.4001; t += 0.01) {
+      const gg = quietRun(15); gg.runTime = rt;
+      let cr = false; gg.hooks.crash = () => { cr = true; };
+      const cc = placeCar(gg, 1, 30, v);
+      row.rel = Math.round(gg.speedAt(rt) - v);
+      gg.testDodge = { id: cc.id, ttc: t, dir: -1 };
+      const r = encounter(gg, cc);
+      if (cr) row.crash++; else if (r.verdict === 'near') row.near.push(+t.toFixed(2));
+    }
+    sweep.push(row);
+  }
+  const wins = sweep.map((r) => `${r.rel} m/s: ${r.near.length ? r.near[0] + '–' + r.near.at(-1) + ' s' : 'none'}`);
+  check('near miss: only the last ~0.05–0.15 s before contact count (strict window, every speed)',
+    sweep.every((r) => r.near.length >= 3 && r.near.at(-1) <= 0.17 && r.near.length <= 12), wins.join(' · '));
   // combo expires
-  const g4 = quietRun(10);
-  g4.scoring.nearMiss();
-  for (let i = 0; i < 60 * 4; i++) g4.update(1 / 60, { take: () => null });
-  check('combo: resets after the window expires', g4.scoring.combo === 0);
+  const g8 = quietRun(10);
+  g8.scoring.nearMiss();
+  for (let i = 0; i < 60 * 4; i++) g8.update(1 / 60, { take: () => null });
+  check('combo: resets after the window expires', g8.scoring.combo === 0);
 }
 
 
@@ -195,16 +255,11 @@ function quietRun(seed) {
     g.crashed = false; g.hooks.crash = () => { g.crashed = true; };
     return g;
   };
-  // One genuine near miss: a car straight ahead in the player's lane, dodged late.
+  // One genuine near miss: a car straight ahead in the player's lane, swerved at the last moment.
   const nearMiss = (g) => {
-    const lane = g.player.lane;
-    const c = placeCar(g, lane, 30, 14);
-    let dodged = false;
-    for (let i = 0; i < 60 * 3 && !c.passed; i++) {
-      const gap = c.z - g.dist - c.len / 2 - VEHICLES.player.l / 2;
-      if (!dodged && gap < (g.speed - c.v) * 0.4) { q.push({ dir: lane > 0 ? 'left' : 'right', recv: 0 }); dodged = true; }
-      g.update(1 / 60, lanes);
-    }
+    const c = placeCar(g, g.player.lane, 30, 14);
+    g.testDodge = { id: c.id, ttc: 0.09 };
+    for (let i = 0; i < 60 * 6 && !(c.enc && c.enc.done) && g.mode === 'run'; i++) g.update(1 / 60, lanes);
     for (let i = 0; i < 30; i++) g.update(1 / 60, lanes);
     return c;
   };
@@ -254,7 +309,34 @@ function quietRun(seed) {
     g.activateGhost(); while (g.ghost.active) g.update(1 / 60, none);
     for (let i = 0; i < 30; i++) g.update(1 / 60, none);
     for (let k = 0; k < 3; k++) nearMiss(g);
-    check('after using a charge, the next 3 near misses store one again', st(g).join() === '1,0' && g.ghost.earned === 2 && g.ghost.used === 1);
+    check('after using a charge, 3 near misses are no longer enough (need is now 4)', st(g).join() === '0,3' && g.ghost.need === 4 && g.ghost.used === 1, st(g).join() + ' need ' + g.ghost.need);
+    nearMiss(g);
+    check('…the 4th stores the next charge and the meter resets to 0/4', st(g).join() === '1,0' && g.ghost.earned === 2 && g.ghost.need === 4);
+  }
+  // Escalating requirement: 3, 4, 5, 6 … (+1 after each charge is consumed)
+  {
+    const g = quiet(60, 1);
+    const seq = [];
+    const useIt = () => { g.activateGhost(); while (g.ghost.active) g.update(1 / 60, none); for (let i = 0; i < 30; i++) g.update(1 / 60, none); };
+    for (let n = 0; n < 4; n++) {
+      const need = g.ghost.need;
+      let count = 0;
+      while (g.ghost.charges === 0 && count < 12) { nearMiss(g); count++; }
+      seq.push(`${need}:${count}`);
+      if (n < 3) useIt();
+    }
+    check('requirement: 1st Ghost 3, 2nd 4, 3rd 5, 4th 6 genuine near misses', seq.join(' ') === '3:3 4:4 5:5 6:6', seq.join(' '));
+    check('requirement: after each charge the meter resets to 0/next', g.ghost.energy === 0 && g.ghost.need === 6 && g.ghost.used === 3);
+    g.startRun(61);
+    check('requirement: a new run starts again at 3', g.ghost.need === 3 && st(g).join() === '0,0');
+  }
+  {
+    // Earning without using never raises the requirement (storage 3)
+    const g = quiet(62, 3);
+    for (let k = 0; k < 6; k++) nearMiss(g);
+    check('requirement: storing charges without using them keeps it at 3 (6 near misses → 2 charges)', st(g).join() === '2,0' && g.ghost.need === 3);
+    g.activateGhost();
+    check('requirement: rises to 4 the moment a charge is consumed', g.ghost.need === 4 && g.ghost.charges === 1);
   }
   // Partial energy is kept across a Ghost activation but not across runs
   {
@@ -285,13 +367,9 @@ function quietRun(seed) {
     const g2 = quiet(48, 1);
     for (let k = 0; k < 3; k++) nearMiss(g2);
     g2.activateGhost();
-    const lane = g2.player.lane; const c = placeCar(g2, lane, 22, 14);
-    let dodged = false;
-    for (let i = 0; i < 60 * 1.6 && !c.passed; i++) {
-      const gap = c.z - g2.dist - c.len / 2 - VEHICLES.player.l / 2;
-      if (!dodged && gap < (g2.speed - c.v) * 0.4) { q.push({ dir: lane > 0 ? 'left' : 'right', recv: 0 }); dodged = true; }
-      g2.update(1 / 60, lanes);
-    }
+    const c = placeCar(g2, g2.player.lane, 22, 14);
+    g2.testDodge = { id: c.id, ttc: 0.09 };
+    for (let i = 0; i < 60 * 1.6 && !c.passed; i++) g2.update(1 / 60, lanes);
     check('ghost: a dodge while immune does not count (no energy, no points)', st(g2).join() === '0,0' && g2.nm === 3 && g2.ghost.active);
   }
   // Unlocking capacity never awards a charge

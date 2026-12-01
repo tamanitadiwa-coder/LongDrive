@@ -94,9 +94,19 @@ export function createHud(root, handlers) {
       <p class="eyebrow">SOUND</p>
       <div class="snd-row"><label for="snd-sfx">EFFECTS</label><input id="snd-sfx" type="range" min="0" max="100" step="5"><b id="snd-sfx-v"></b></div>
       <div class="snd-row"><label for="snd-music">MUSIC</label><input id="snd-music" type="range" min="0" max="100" step="5"><b id="snd-music-v"></b></div>
-      <button class="btn ghost" id="snd-mute" type="button" aria-pressed="false">Mute all</button>
-      <button class="btn primary" id="snd-done" type="button">Done</button>
-      <p class="snd-note">Sound starts after your first tap. On iPhone, the silent switch also mutes LongDrive.</p>
+      <div class="snd-pair">
+        <button class="btn ghost small" id="snd-mute" type="button" aria-pressed="false">Mute all</button>
+        <button class="btn primary small" id="snd-done" type="button">Done</button>
+      </div>
+      <p class="eyebrow snd-check">SOUND CHECK</p>
+      <div class="snd-tests">
+        <button class="btn ghost small" type="button" data-test="tone">Test tone</button>
+        <button class="btn ghost small" type="button" data-test="engine">Engine</button>
+        <button class="btn ghost small" type="button" data-test="near">Near miss</button>
+        <button class="btn ghost small" type="button" data-test="ghost">Ghost</button>
+      </div>
+      <pre class="snd-diag" id="snd-diag" aria-live="polite"></pre>
+      <p class="snd-note">Sound starts after your first tap. Turn up the iPhone volume (side buttons) and tap Test tone.</p>
     </section>
   `;
 
@@ -144,7 +154,14 @@ export function createHud(root, handlers) {
   el.music.addEventListener('input', () => handlers.onMusic(el.music.value / 100));
   el.sfx.addEventListener('change', () => handlers.onUi && handlers.onUi());
   el.mute.addEventListener('click', () => handlers.onMute());
-  root.addEventListener('click', (e) => { if (e.target.closest('button') && handlers.onUi) handlers.onUi(); });
+  for (const b of root.querySelectorAll('[data-test]')) {
+    b.addEventListener('click', () => handlers.onTest && handlers.onTest(b.dataset.test));
+  }
+  const diagEl = $('snd-diag');
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b && !b.dataset.test && handlers.onUi) handlers.onUi();
+  });
 
   let padOn = false;
   let toastTimer = 0;
@@ -230,11 +247,12 @@ export function createHud(root, handlers) {
     },
 
     /** "+points" pop-up at a screen position. */
-    popup(points, x, y, text) {
+    popup(points, x, y, text, tone) {
       const p = popups[popIdx];
       popIdx = (popIdx + 1) % popups.length;
       p.textContent = text || '+' + points;
-      p.classList.toggle('ice', !!text);
+      p.classList.toggle('ice', !!text && tone !== 'lime');
+      p.classList.toggle('nm', tone === 'lime');
       p.style.left = x + 'px';
       p.style.top = y + 'px';
       p.classList.remove('go');
@@ -246,18 +264,23 @@ export function createHud(root, handlers) {
      * Ghost button, energy meter (0–3 segments) and "GHOST charges/storage".
      * Cheap: only touches the DOM when something changes.
      */
-    setGhost(charges, capacity, energy, active, frac, locked) {
+    setGhost(charges, capacity, energy, active, frac, locked, need = 3) {
       const st = active ? 'active' : charges > 0 && !locked ? 'ready' : charges > 0 ? 'locked' : 'empty';
-      const key = charges + '|' + capacity + '|' + energy + '|' + st;
+      const key = charges + '|' + capacity + '|' + energy + '|' + st + '|' + need;
       if (key !== ghostKey) {
         ghostKey = key;
+        // one segment per near miss needed for the next charge (3, 4, 5 …)
+        if (el.ghostEnergy.children.length !== need) {
+          el.ghostEnergy.innerHTML = '<i></i>'.repeat(need);
+          el.ghostEnergy.dataset.need = String(need);
+        }
         el.ghostLeft.textContent = String(charges);
         el.ghostMax.textContent = '/' + capacity;
         el.ghostWrap.dataset.state = st;
         el.ghostWrap.dataset.energy = String(energy);
         const pips = el.ghostEnergy.children;
         for (let i = 0; i < pips.length; i++) pips[i].classList.toggle('on', i < energy);
-        el.ghostBtn.setAttribute('aria-label', `Ghost: ${charges} of ${capacity} stored, energy ${energy} of 3`);
+        el.ghostBtn.setAttribute('aria-label', `Ghost: ${charges} of ${capacity} stored, ${energy} of ${need} near misses toward the next`);
         if (!active) el.ghostArc.style.strokeDashoffset = st === 'empty' ? ARC_LEN.toFixed(2) : '0';
       }
       if (active) el.ghostArc.style.strokeDashoffset = (ARC_LEN * (1 - frac)).toFixed(2);
@@ -272,6 +295,21 @@ export function createHud(root, handlers) {
     },
 
     get soundOpen() { return soundOpen; },
+    /** Sound diagnostics text (shown in the sound panel). */
+    setDiag(d) {
+      const pct = (v) => Math.round(v * 100) + '%';
+      const lines = [
+        `FILES     ${d.files}/${d.filesTotal || '?'} loaded`,
+        `CONTEXT   ${d.context} · unlocked ${d.unlocked ? 'yes' : 'no — tap a test button'}`,
+        `SESSION   ${d.session}`,
+        `OUTPUT    ${d.muted ? 'MUTED' : 'not muted'} · effects ${pct(d.sfx)} · music ${d.music > 0 ? pct(d.music) : 'off'}`,
+        `PLAYING   ${d.playing.length ? d.playing.join(', ') : 'nothing'}`,
+        `LAST TEST ${d.lastTest || '—'}`,
+        `ERRORS    ${d.errors.length ? d.errors.join(' | ') : 'none'}`,
+      ];
+      const text = lines.join('\n');
+      if (diagEl.textContent !== text) diagEl.textContent = text;
+    },
     openSound,
     /** Reflect the current sound settings in the panel and the speaker icon. */
     setSound(st) {

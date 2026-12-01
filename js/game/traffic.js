@@ -98,10 +98,10 @@ export function createTraffic(tcfg, laneWidth) {
       car.w = a.spec.w;
       car.z = car.prevZ = a.z;
       car.v = a.v;
-      car.threat = false;
-      car.close = false;
-      car.passed = false;
+      car.passed = false;   // judged (near miss or not) — once per encounter
       car.ghosted = false;
+      car.whooshed = false; // pass-by sound cue (cars are pooled: reset every spawn)
+      car.enc = null;       // near-miss encounter tracking (game.js)
       cars.push(car);
       stats.spawned++;
     }

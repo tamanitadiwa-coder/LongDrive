@@ -40,18 +40,12 @@ async def main():
             await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': bx['x'] + 34, 'y': bx['y'] + 34}]})
             await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         async def near_miss():
-            """A genuine near miss in the live game: car straight ahead, dodged late with the keyboard."""
-            lane = await ev('LongDrive.game.player.lane')
+            """A genuine near miss in the live game: car straight ahead, swerved 0.09 s before contact (test-timed)."""
             cid = await ev("""(() => { const g = LongDrive.game; const l = g.player.lane; const id = Math.random();
               g.traffic.cars.push({ id, type: 'hatch', color: 'blue', lane: l, lat: (l - 1) * 3.6, len: 4, w: 1.56,
-                z: g.dist + 42, prevZ: g.dist + 42, v: 10, threat: false, close: false, passed: false }); return id; })()""")
-            for _ in range(600):
-                gap = await ev(f"(()=>{{const g=LongDrive.game;const c=g.traffic.cars.find(x=>x.id==={cid});return c?(c.z-g.dist-2-2.28)/(g.speed-c.v):-1}})()")
-                if 0 < gap < 0.4:
-                    await page.keyboard.press('ArrowLeft' if lane > 0 else 'ArrowRight'); break
-                await page.wait_for_timeout(4)
-            for _ in range(100):  # wait until the car has fully passed (that is when a near miss is awarded)
-                if await ev(f"(()=>{{const c=LongDrive.game.traffic.cars.find(x=>x.id==={cid});return !c||c.passed}})()"): break
+                z: g.dist + 42, prevZ: g.dist + 42, v: 10, passed: false }); g.testDodge = { id, ttc: 0.09 }; return id; })()""")
+            for _ in range(200):  # wait until the encounter has been judged
+                if await ev(f"(()=>{{const c=LongDrive.game.traffic.cars.find(x=>x.id==={cid});return !c||(c.enc&&c.enc.done)}})()"): break
                 await page.wait_for_timeout(20)
             await page.wait_for_timeout(120)
 
@@ -94,6 +88,18 @@ async def main():
         check('while active: driving through a car → no crash, no energy', await ev('LongDrive.game.mode') == 'run' and (await gh())[2] == 0)
         await page.wait_for_timeout(1500)
         check('Ghost expires after ~1.8 s', (await gh())[3] is False)
+        # ---------- escalating requirement: 1 charge used → the next one needs 4 ----------
+        await page.wait_for_timeout(400)
+        check('after using a charge the meter shows 4 segments (next Ghost needs 4)', await ev('LongDrive.game.ghost.need') == 4 and
+              await ev("document.querySelectorAll('#ghost-energy i').length") == 4 and await pips() == 0)
+        for k in range(3): await near_miss()
+        check('3 near misses → 3/4, still no charge', await gh() == [0, 1, 3, False] and await pips() == 3, str(await gh()))
+        await near_miss()
+        check('4th near miss → charge stored, meter reset to 0/4', await gh() == [1, 1, 0, False] and await pips() == 0 and
+              await ev("document.querySelectorAll('#ghost-energy i').length") == 4)
+        await tap_ghost(); await page.wait_for_timeout(2600)
+        check('after the 2nd use the meter shows 5 segments (next Ghost needs 5)', await ev('LongDrive.game.ghost.need') == 5 and
+              await ev("document.querySelectorAll('#ghost-energy i').length") == 5)
         # grant charges (debug) to test the other inputs; earning is covered above
         await ev('LongDrive.game.setGhostCapacity(3); LongDrive.game.ghost.charges = 3')
         await page.keyboard.down('ShiftLeft'); await page.wait_for_timeout(600); await page.keyboard.up('ShiftLeft')

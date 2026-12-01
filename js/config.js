@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.3.0',
+  version: '0.3.1',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -82,16 +82,24 @@ export const CONFIG = Object.freeze({
     nearMissBase: 50,      // points = base × (combo + 1)
     comboWindowSec: 3.6,   // time to land the next near miss before the combo ends
     maxCombo: 20,
-    threatSec: 0.55,       // "close call" window before impact
-    threatMinMetres: 6,
-    closePassGap: 0.45,    // edge-to-edge metres that counts as a close pass
+  }),
+
+  // Strict near misses (Stage 2.3) — see game.js "Near misses".
+  // Measured between the real collision boxes, never by lane or proximity alone.
+  nearMiss: Object.freeze({
+    maxMarginSec: 0.12,    // you escaped (or cut in) at most this long before it would have been a crash
+    maxGapM: 1.8,          // and the two boxes passed within this distance of each other (never touching)
   }),
 
   // GHOST: a skill-earned emergency ability — the car turns ghostly and
   // passes through traffic for a short time. Runs start with 0 charges and
-  // 0 energy; every 3 unique near misses store 1 charge (if there is room).
+  // 0 energy; genuine near misses fill the meter (3, then 4, 5, 6 … — one
+  // more after each charge used) and a full meter stores 1 charge if there is room.
   ghost: Object.freeze({
-    energyPerCharge: 3,    // near misses per charge (fixed by the spec)
+    // Genuine near misses needed for the NEXT charge: 3 for the first Ghost,
+    // then one more after each charge is used (consumed) in the run: 3, 4, 5, 6 …
+    energyBase: 3,
+    energyStepPerUse: 1,
     nearMissDuringGhost: false, // risk-free near misses while immune don't count
     durationSec: 1.8,      // immunity window
     maxGraceSec: 0.8,      // if it ends while inside a car, stay ghosted until clear (capped)
