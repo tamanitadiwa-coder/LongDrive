@@ -11,6 +11,8 @@ Automated checks for gameplay, Ghost, vehicles, input and offline behaviour.
 | `test_vehicles.py` | Every vehicle × paint renders from the 3D sheets: sizes unchanged, hitbox inside the drawn car, lane fit, tail lights, paint, memory | Chrome |
 | `test_audio.py` | Sound: playback audio session, sound-check panel + test buttons (tone reaches the output), diagnostics, nothing before the first tap, unlock, engine follows speed, pass-by/near-miss limits, Ghost sounds, pause/resume/restart/crash, volume/mute/persistence, backgrounding, output level | Chrome Web Audio (not an iPhone speaker) |
 | `test_integration.py` | HUD layout on iPhone sizes, controller + touch together, Ghost in live traffic, heavy-traffic cost | Chrome |
+| `storage_test.mjs` | Save migration v1 → v2 (everything kept, coupe owned, original kept), unreadable-save safety, cumulative distance, unlock thresholds, locked-car restrictions, paint/selection persistence, backup merge | Node |
+| `test_garage.py` | Main menu, Garage (on-demand art, locked/owned states, paint, select, drive), the chosen car + paint in gameplay, distance after runs, unlock announcement, persistence, keyboard + controller navigation, offline Garage | Chrome + **simulated** gamepad |
 | `test_opening.py` | TAMANY.TECH opening on every launch, offline, saved progress | Chrome |
 
 Browser tests use emulated iPhone viewports in Chrome. They are **not** Safari, a physical iPhone or a physical DualShock 4.

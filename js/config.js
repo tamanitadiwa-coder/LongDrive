@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.3.2',
+  version: '0.4.0',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -40,7 +40,7 @@ export const CONFIG = Object.freeze({
 
   storage: Object.freeze({
     key: 'longdrive.save',
-    schemaVersion: 1,
+    schemaVersion: 2,    // 2 = Stage 2.5: cumulative distance + garage (old saves are migrated)
   }),
 
   // Camera and road geometry (matches the reference composition).
@@ -143,4 +143,34 @@ export const PAINT = Object.freeze({
   yellow: '#e4b31a',
   orange: '#e2701c',
   green: '#3f7a3b',
+});
+
+// Garage (Stage 2.5): the player's collection. Original designs — no brands.
+// Cars unlock by CUMULATIVE distance driven across all finished runs
+// (career.distance, metres). Tune the thresholds here after play-testing.
+// Collision sizes and lane-change times differ by only a few percent:
+// speed and difficulty are the same for every car.
+export const GARAGE = Object.freeze({
+  cars: Object.freeze([
+    Object.freeze({ id: 'coupe', name: 'Arrow', kind: 'Sports coupe', sprite: 'player', w: 1.74, l: 4.56, laneChangeSec: 0.17, unlockKm: 0, paint: 'white' }),
+    Object.freeze({ id: 'veloce', name: 'Veloce', kind: 'Mid-engine supercar', sprite: 'veloce', w: 1.78, l: 4.58, laneChangeSec: 0.165, unlockKm: 20, paint: 'red' }),
+    Object.freeze({ id: 'furia', name: 'Furia', kind: 'Wedge supercar', sprite: 'furia', w: 1.80, l: 4.52, laneChangeSec: 0.16, unlockKm: 60, paint: 'volt' }),
+    Object.freeze({ id: 'atlas', name: 'Atlas', kind: 'Performance SUV', sprite: 'atlas', w: 1.78, l: 4.70, laneChangeSec: 0.17, unlockKm: 120, paint: 'midnight' }),
+    Object.freeze({ id: 'kestrel', name: 'Kestrel GT', kind: 'Rear-engine GT', sprite: 'kestrel', w: 1.76, l: 4.50, laneChangeSec: 0.165, unlockKm: 250, paint: 'silver' }),
+  ]),
+  // A small premium palette (any car can wear any of these).
+  paints: Object.freeze({
+    white: Object.freeze({ name: 'Arctic White', hex: '#eceff2' }),
+    silver: Object.freeze({ name: 'Ice Silver', hex: '#b6c0c8' }),
+    graphite: Object.freeze({ name: 'Graphite', hex: '#3b3f45' }),
+    black: Object.freeze({ name: 'Obsidian', hex: '#131518' }),
+    midnight: Object.freeze({ name: 'Midnight Blue', hex: '#1d2d55' }),
+    glacier: Object.freeze({ name: 'Glacier', hex: '#5fb4d4' }),
+    red: Object.freeze({ name: 'Rosso', hex: '#b5121b' }),
+    volt: Object.freeze({ name: 'Volt', hex: '#b9e21a' }),
+  }),
+  // Existing saves (v1) never recorded distance. Their past runs are credited
+  // with an estimate: career score minus this many points per near miss
+  // (score was 1 point per metre plus near-miss bonuses of 100+).
+  migrateBonusPerNearMiss: 150,
 });

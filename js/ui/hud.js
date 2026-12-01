@@ -64,6 +64,11 @@ export function createHud(root, handlers) {
       <h1 class="wordmark">Long<span>Drive</span></h1>
       <p class="cta" id="start-cta">Loading…</p>
       <p class="career" id="start-career"></p>
+      <nav class="menu" aria-label="Main menu">
+        <button class="btn primary" id="menu-play" type="button">Play</button>
+        <button class="btn ghost" id="menu-garage" type="button">Garage</button>
+        <button class="btn ghost" id="menu-settings" type="button">Settings</button>
+      </nav>
     </section>
 
     <section class="screen dim" id="scr-pause">
@@ -87,6 +92,7 @@ export function createHud(root, handlers) {
       <p class="unlock" id="over-unlock"></p>
       <p class="career" id="over-career"></p>
       <button class="btn primary" id="btn-restart" type="button">Restart</button>
+      <button class="btn ghost small" id="btn-menu-over" type="button">Menu</button>
       <p class="pad-hint">Press ✕ / A to restart</p>
     </section>
 
@@ -137,6 +143,10 @@ export function createHud(root, handlers) {
   $('btn-resume').addEventListener('click', () => handlers.onResume());
   $('btn-restart-pause').addEventListener('click', () => handlers.onRestart());
   $('btn-restart').addEventListener('click', () => handlers.onRestart());
+  $('btn-menu-over').addEventListener('click', () => handlers.onMenu && handlers.onMenu());
+  $('menu-play').addEventListener('click', () => handlers.onPlay && handlers.onPlay());
+  $('menu-garage').addEventListener('click', () => handlers.onGarage && handlers.onGarage());
+  $('menu-settings').addEventListener('click', () => openSound(true));
   // Sound settings
   let soundOpen = false;
   let curState = 'boot';
@@ -145,7 +155,7 @@ export function createHud(root, handlers) {
     hud.padClear();
     show(el.soundScr, on);
     root.classList.toggle('sound-open', on);
-    show(el.sound, !on && (curState === 'ready' || curState === 'gameOver'));
+    show(el.sound, !on && curState === 'gameOver');
     if (handlers.onSoundPanel) handlers.onSoundPanel(on);
   };
   el.sound.addEventListener('click', () => openSound(true));
@@ -204,7 +214,7 @@ export function createHud(root, handlers) {
       curState = state;
       hud.padClear();
       if (soundOpen && state === 'playing') openSound(false);
-      show(el.sound, !soundOpen && (state === 'ready' || state === 'gameOver'));
+      show(el.sound, !soundOpen && state === 'gameOver');
       show(el.start, state === 'ready');
       show(el.pauseScr, state === 'paused');
       show(el.over, state === 'gameOver');
@@ -297,13 +307,21 @@ export function createHud(root, handlers) {
     },
 
     get soundOpen() { return soundOpen; },
+    /** The Garage covers the start screen while it is open. */
+    setGarage(on) {
+      root.classList.toggle('garage-open', on);
+      hud.padClear();
+      show(el.start, !on && curState === 'ready');
+      show(el.hint, !on && curState === 'ready');
+    },
 
     // ---- Controller menu navigation: a highlight moves over the buttons
     // (and sliders) of whatever screen is on top; ✕/A presses it.
     padFocusables() {
-      const layer = soundOpen ? el.soundScr : root.querySelector('.screen.on:not(#scr-sound)');
+      const gar = root.querySelector('#scr-garage.on');
+      const layer = soundOpen ? el.soundScr : gar || root.querySelector('.screen.on:not(#scr-sound)');
       const list = layer ? [...layer.querySelectorAll('button, input[type=range]')] : [];
-      if (!soundOpen && el.sound.classList.contains('on')) list.push(el.sound);
+      if (!soundOpen && !gar && el.sound.classList.contains('on')) list.push(el.sound);
       return list.filter((n) => n.offsetParent !== null && getComputedStyle(n).visibility !== 'hidden');
     },
     padFocused() {
@@ -337,7 +355,7 @@ export function createHud(root, handlers) {
     padActivate() {
       const f = hud.padFocused();
       if (!f) return false;
-      if (f.type !== 'range') f.click();
+      if (f.type !== 'range' && !f.disabled) f.click();
       return true;
     },
     /** Sound diagnostics text (shown in the sound panel). */
@@ -373,8 +391,11 @@ export function createHud(root, handlers) {
     },
 
     gameOver(result, best, isNew, career) {
-      el.overUnlock.textContent = career && career.unlocked ? `GHOST STORAGE UPGRADED · ${career.capacity}` : '';
-      show(el.overUnlock, !!(career && career.unlocked));
+      const lines = [];
+      if (career && career.newCars && career.newCars.length) lines.push(`NEW CAR UNLOCKED · ${career.newCars.join(' · ').toUpperCase()}`);
+      if (career && career.unlocked) lines.push(`GHOST STORAGE UPGRADED · ${career.capacity}`);
+      el.overUnlock.textContent = lines.join('  ·  ');
+      show(el.overUnlock, lines.length > 0);
       el.overCareer.textContent = career ? career.line : '';
       el.overScore.textContent = fmt(result.score);
       el.overBest.textContent = fmt(best);

@@ -26,7 +26,9 @@ export function createGame(assets) {
   const player = createPlayer(pcfg, vcfg.laneWidth);
   const scoring = createScoring(CONFIG.scoring);
   const rng = createRng(1);
-  const P = VEHICLES.player;
+  // The player's car: collision size (mutable — the garage can change car).
+  const P = { w: VEHICLES.player.w, l: VEHICLES.player.l };
+  let playerRec = null; // drawn sprite record (null → default coupe, white)
 
   const colors = {};
   for (const t of Object.keys(assets.vehicles)) colors[t] = assets.vehicles[t].colors;
@@ -35,7 +37,7 @@ export function createGame(assets) {
   const g = {
     view, player, traffic, scoring, env, assets,
     mode: 'attract',   // attract | run | crash | over
-    dist: 0, prevDist: 0,
+    dist: 0, prevDist: 0, runStartDist: 0,
     speed: pcfg.attractSpeed,
     runTime: 0,
     time: 0,
@@ -134,6 +136,7 @@ export function createGame(assets) {
     const keepDist = g.mode === 'attract' ? g.dist : 0;
     resetWorld(seed);
     g.dist = g.prevDist = keepDist;
+    g.runStartDist = keepDist;
     env.reset(rng, keepDist);
     g.mode = 'run';
     g.speed = speedAt(0);
@@ -396,6 +399,19 @@ export function createGame(assets) {
   // swerve away from car `id` once its time-to-contact drops to `ttc` seconds —
   // a perfectly timed player, so the strict detection can be checked exactly.
   g.testDodge = null;
+
+  /**
+   * Garage (Stage 2.5): drive a different car. `rec` from assets.loadPlayer;
+   * `car` from CONFIG GARAGE ({ w, l, laneChangeSec }). Only between runs.
+   */
+  g.setPlayerCar = (rec, car) => {
+    playerRec = rec;
+    P.w = car.w;
+    P.l = car.l;
+    player.laneChangeSec = car.laneChangeSec;
+    g.playerCar = car;
+  };
+  g.P = P;
   function runTestDodge() {
     const td = g.testDodge;
     if (!td) return;
@@ -408,6 +424,20 @@ export function createGame(assets) {
       const dir = td.dir || (player.lane > 0 ? -1 : 1);
       player.steer(dir);
       g.testDodge = null;
+
+  /**
+   * Garage (Stage 2.5): drive a different car. `rec` from assets.loadPlayer;
+   * `car` from CONFIG GARAGE ({ w, l, laneChangeSec }). Only between runs.
+   */
+  g.setPlayerCar = (rec, car) => {
+    playerRec = rec;
+    P.w = car.w;
+    P.l = car.l;
+    player.laneChangeSec = car.laneChangeSec;
+    g.playerCar = car;
+  };
+  g.player = player;
+  g.P = P;
     }
   }
 
@@ -427,7 +457,7 @@ export function createGame(assets) {
     player.tilt = (car.lat < player.lat ? 1 : -1) * 0.22;
     g.result = {
       score: scoring.score,
-      distance: Math.floor(g.dist),
+      distance: Math.floor(g.dist - g.runStartDist), // metres of THIS run (not the menu's scenery drift)
       nearMisses: scoring.nearMisses,
       bestCombo: scoring.bestCombo,
       time: g.runTime,
@@ -515,7 +545,7 @@ export function createGame(assets) {
       if (d > dTop) continue;
       drawShadow(ctx, assets.vehicles[c.type], c.lat, d);
     }
-    drawShadow(ctx, assets.vehicles.player, pLat, 0, g.ghost.active ? 0.3 : 1);
+    drawShadow(ctx, playerRec || assets.vehicles.player, pLat, 0, g.ghost.active ? 0.3 : 1);
     ctx.globalAlpha = 1;
 
     // Vehicles far → near, player at its depth
@@ -595,7 +625,8 @@ export function createGame(assets) {
   }
 
   function drawPlayer(ctx, lat, tilt) {
-    const rec = assets.vehicles.player;
+    const rec = playerRec || assets.vehicles.player;
+    const sprite = playerRec ? playerRec.sprites.current : rec.sprites.white;
     // Motion streaks behind the car (length grows with speed)
     if (g.mode === 'run' || g.mode === 'attract') {
       const norm = (g.speed - pcfg.attractSpeed) / (pcfg.maxSpeed - pcfg.attractSpeed);
@@ -614,7 +645,7 @@ export function createGame(assets) {
       // Ghost trail: fading copies stream back from the car
       for (let k = 1; k <= 3; k++) {
         ctx.globalAlpha = 0.18 / k;
-        drawVehicle(ctx, rec, rec.sprites.white, latHist[k * 2] || lat, -k * 1.1, tilt);
+        drawVehicle(ctx, rec, sprite, latHist[k * 2] || lat, -k * 1.1, tilt);
       }
       // Ice-blue aura (additive), gently pulsing
       ctx.globalCompositeOperation = 'lighter';
@@ -624,10 +655,10 @@ export function createGame(assets) {
       // Semi-transparent body; flickers near the end so it never surprises
       const warning = gh.grace > 0 || gh.left < ghcfg.warnSec;
       ctx.globalAlpha = warning && Math.floor(g.time * 14) % 2 === 0 ? 0.85 : 0.55;
-      drawVehicle(ctx, rec, rec.sprites.white, lat, 0, tilt);
+      drawVehicle(ctx, rec, sprite, lat, 0, tilt);
       ctx.globalAlpha = 1;
     } else {
-      drawVehicle(ctx, rec, rec.sprites.white, lat, 0, tilt);
+      drawVehicle(ctx, rec, sprite, lat, 0, tilt);
     }
     // Start / end pulses: an expanding ice-blue ring around the car
     if (gh.burst > 0 || gh.endBurst > 0) {

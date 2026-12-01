@@ -51,6 +51,29 @@ function makeAura(rec, sprite, color, padM) {
   return { img: c, wM: rec.wM + padM * 2, hM: rec.hM + padM * 2, axM: rec.axM + padM, ayM: rec.ayM + padM };
 }
 
+/** One paint colour of a vehicle sheet: base → paint × light through the mask → clear coat. */
+function tintSprite(atlas, m, W, H, hex, tint, tg) {
+  if (tint.width < W) tint.width = W;
+  if (tint.height < H) tint.height = H;
+  const c = canvas(W, H);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(atlas, 0, 0, m.w, m.h, 0, 0, W, H);                 // base
+  tg.globalCompositeOperation = 'source-over';
+  tg.clearRect(0, 0, W, H);
+  tg.drawImage(atlas, m.w * 2, 0, m.w, m.h, 0, 0, W, H);          // mask
+  tg.globalCompositeOperation = 'source-in';
+  tg.fillStyle = hex;
+  tg.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'multiply';                          // paint × light
+  g.drawImage(tint, 0, 0, W, H, 0, 0, W, H);
+  g.globalCompositeOperation = 'destination-in';                    // keep the car's own edges
+  g.drawImage(atlas, 0, 0, m.w, m.h, 0, 0, W, H);
+  g.globalCompositeOperation = 'source-over';
+  g.drawImage(atlas, m.w, 0, m.w, m.h, 0, 0, W, H);               // clear coat + glow
+  return c;
+}
+
 function loadBitmap(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -118,27 +141,8 @@ export async function loadAssets({ version, pxPerMetre }) {
     const H = Math.max(8, Math.round(rec.hM * res));
     if (tint.width < W) tint.width = W;
     if (tint.height < H) tint.height = H;
-    for (const color of colors) {
-      const c = canvas(W, H);
-      const g = c.getContext('2d');
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(atlas, 0, 0, m.w, m.h, 0, 0, W, H);                 // base
-      tg.globalCompositeOperation = 'source-over';
-      tg.clearRect(0, 0, W, H);
-      tg.drawImage(atlas, m.w * 2, 0, m.w, m.h, 0, 0, W, H);          // mask
-      tg.globalCompositeOperation = 'source-in';
-      tg.fillStyle = PAINT[color];
-      tg.fillRect(0, 0, W, H);
-      g.globalCompositeOperation = 'multiply';                          // paint × light
-      g.drawImage(tint, 0, 0, W, H, 0, 0, W, H);
-      g.globalCompositeOperation = 'destination-in';                    // keep the car's own edges
-      g.drawImage(atlas, 0, 0, m.w, m.h, 0, 0, W, H);
-      g.globalCompositeOperation = 'source-over';
-      g.drawImage(atlas, m.w, 0, m.w, m.h, 0, 0, W, H);               // clear coat + glow
-      rec.sprites[color] = c;
-    }
+    for (const color of colors) rec.sprites[color] = tintSprite(atlas, m, W, H, PAINT[color], tint, tg);
   });
-  tint.width = tint.height = 1;
 
   const scenery = {};
   SCENERY.forEach((name, i) => {
@@ -173,5 +177,36 @@ export async function loadAssets({ version, pxPerMetre }) {
     g.fillRect(0, 0, 4, 64);
   }
 
-  return { vehicles, scenery, streak, res, sinElev };
+  /**
+   * The player's car (Stage 2.5 garage): any garage sprite type in one paint.
+   * Loaded on demand; returns a record shaped like a traffic vehicle with
+   * `sprites.current` and the Ghost aura. `body` = collision size {w, l}.
+   */
+  async function loadPlayer(type, hex, body) {
+    const m = meta[type];
+    if (!m) throw new Error(`No vehicle sheet for ${type}`);
+    const [atlas, shadowImg] = await Promise.all([
+      loadBitmap(`assets/vehicles/${type}.webp${q}`),
+      loadBitmap(`assets/vehicles/${type}-shadow.webp${q}`),
+    ]);
+    const sm = m.shadow;
+    const rec = {
+      type,
+      wM: m.w / m.ppm, hM: m.h / m.ppm, axM: m.ax / m.ppm, ayM: m.ay / m.ppm,
+      body,
+      sprites: {},
+      colors: ['current'],
+      shadow: { img: shadowImg, wM: sm.w / sm.ppm, hM: sm.h / sm.ppm, axM: sm.ax / sm.ppm, ayM: sm.ay / sm.ppm },
+    };
+    const W = Math.max(8, Math.round(rec.wM * res));
+    const H = Math.max(8, Math.round(rec.hM * res));
+    const t = canvas(W, H);
+    rec.sprites.current = tintSprite(atlas, m, W, H, hex, t, t.getContext('2d'));
+    const aura = makeAura(rec, rec.sprites.current, '#6fe3ff', 0.9);
+    rec.glow = aura.img;
+    rec.glowRec = aura;
+    return rec;
+  }
+
+  return { vehicles, scenery, streak, res, sinElev, loadPlayer };
 }

@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** Stage 2.4 (v0.3.2): universal controller support, Ghost on ✕ / A (on top of Stage 2.3: sound fix, strict near misses, escalating Ghost requirement). Automated tests live in [`tests/`](tests/README.md).
+**Status:** Stage 2.5 (v0.4.0): main menu + Garage with a five-car collection unlocked by distance, paint, save migration (on top of Stage 2.4: universal controllers, Ghost on ✕ / A). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 - Debug: <https://tamanitadiwa-coder.github.io/LongDrive/?debug=1>
@@ -57,6 +57,48 @@ GHOST is a skill-earned emergency ability: for 1.8 s the car turns ghostly (ice-
 
   Unlocking storage never grants a charge. Unlocks are permanent, validated on load (never above 3), and backed up. Each run is recorded once.
 - **HUD:** **GHOST charges/storage** (e.g. `GHOST 1/2`) plus an energy meter with one segment per near miss needed (3, 4, 5 …). You'll see "+1 GHOST" when a charge is stored and "GHOST FULL" when a cycle completes with storage full.
+
+## Garage (Stage 2.5)
+
+**Main menu:** Play · Garage · Settings (World Records is left out because there is no leaderboard). Tapping the road still starts a run, and Space or ✕ / A works too.
+
+**Showroom:** black, midnight-blue light and ice-blue accents. The car on show turns slowly on a pre-rendered 16-frame turntable; drag it to turn it yourself. Each car shows:
+- its name and type, and owned / selected / locked status;
+- the distance it needs and progress toward the next unlock;
+- honest stats: lane-change time, width, length (the numbers the game really uses);
+- eight paints.
+
+**Actions:** **Select** an owned car, then **Drive** it.
+
+**Controls:**
+- **Touch:** ‹ › arrows to browse, tap the buttons.
+- **Keyboard:** ← → browse, Enter selects or drives, Esc goes back.
+- **Controller:** ← → browse, ↑ ↓ highlight, ✕ / A press, ○ / B back.
+
+**The collection** (original designs: no brands, logos or badges). Unlocks are by **total distance driven** across finished runs, set in `GARAGE` in `js/config.js`:
+
+| # | Car | Type | Unlocks at | Size (m) | Lane change |
+|---|---|---|---|---|---|
+| 1 | Arrow | Sports coupe (the existing car) | start | 1.74 × 4.56 | 0.170 s |
+| 2 | Veloce | Mid-engine supercar | 20 km | 1.78 × 4.58 | 0.165 s |
+| 3 | Furia | Wedge supercar | 60 km | 1.80 × 4.52 | 0.160 s |
+| 4 | Atlas | Performance SUV | 120 km | 1.78 × 4.70 | 0.170 s |
+| 5 | Kestrel GT | Rear-engine GT (final) | 250 km | 1.76 × 4.50 | 0.165 s |
+
+A good run is roughly 2–4 km, so the final car is a long-term goal. **Balance:** cars that steer faster are also wider. Speed, traffic and difficulty are identical for every car, and the collision box is always 86 % × 92 % of the car's real size.
+
+**Distance** accumulates over finished runs and is never reset by a crash or restart. Only the run itself counts, not the start screen's scenery drift. The game-over screen announces new cars.
+
+**Saves (schema 2):**
+- **Existing saves** are migrated in memory. The coupe stays owned and selected in its white paint. Best score, career, Ghost storage, stats and sound settings are untouched.
+- **Old runs:** distance was never stored before, so past runs are credited with an estimate: career score minus 150 per near miss.
+- **Safety copies:** the original v1 save is kept under `longdrive.save.v1`. A save that cannot be read is copied to `longdrive.save.unreadable` and never overwritten, and the game says so.
+- **Backup:** unlocks and distance never go backwards between the main and backup copies.
+
+**Assets:**
+- **Turntables:** `assets/garage/*.webp` are about 1.1 MB for all five, about 200–230 KB each. The game loads only the car on show, and its neighbours a moment later.
+- **Gameplay sprites:** about 20 KB each.
+- **Offline:** everything is cached for offline play when the app is installed. Regenerate with `python tools/render-vehicles.py --garage`.
 
 ## Vehicles (Stage 2.2)
 
@@ -200,9 +242,11 @@ js/game/scoring.js      distance, near misses, combos
 js/game/progression.js  GHOST capacity from career score
 js/game/assets.js       vehicle sheets + scenery SVG → ready-to-draw images
 js/game/rng.js          seeded random numbers
-js/ui/hud.js            HUD, start / pause / game-over screens
+js/ui/hud.js            HUD, menu / pause / game-over / sound screens
+js/ui/garage.js         the Garage showroom (turntable, browse, select, paint)
 assets/vehicles/        3D-rendered vehicle sheets (WebP) + vehicles.json (sizes, anchors)
 assets/audio/           original synthesised sounds (MP3) + audio.json (loop points)
+assets/garage/          Garage turntables (16 views per car, WebP) + garage.json
 assets/scenery/         palms, rocks, bushes, trees (SVG)
 assets/fonts/           Saira (SIL Open Font License, see OFL.txt)
 assets/icons/           app icons

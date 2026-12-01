@@ -38,7 +38,7 @@ async def main():
               f"ctx {s['ctx']}, unlocked {s['unlocked']}")
 
         # ---------- first tap: unlock + start ----------
-        await tap(200, 520); await page.wait_for_timeout(900)
+        await tap(200, 720); await page.wait_for_timeout(900)
         s = await A()
         check('first tap unlocks audio, starts the run, engine and music', s['unlocked'] and s['ctx'] == 'running' and s['engineOn'] and s['music']
               and await ev('LongDrive.state.current') == 'playing', f"ctx {s['ctx']} engine {s['engineOn']} music {s['music']}")
@@ -186,19 +186,19 @@ async def main():
         await page.reload(); await page.wait_for_timeout(2200)
         s = await A()
         check('after reopening: volumes and mute restored', s['settings'] == {'sfx': 0.4, 'music': 0, 'muted': True} and s['master'] < 0.02)
-        await page.click('#hud-sound'); await page.wait_for_timeout(300)
+        await page.click('#menu-settings'); await page.wait_for_timeout(300)
         await tap(200, 160); await page.keyboard.press('Space'); await page.wait_for_timeout(300)
-        check('start screen: speaker button opens the panel; taps/keys on it never start a run',
+        check('start screen: Settings opens the panel; taps/keys on it never start a run',
               await ev("document.getElementById('scr-sound').classList.contains('on')") and await ev('LongDrive.state.current') == 'ready')
         await page.click('#snd-mute'); await page.click('#snd-done'); await page.wait_for_timeout(300)
         await page.screenshot(path=os.path.join(OUT, 'sound-start.png'))
-        await page.click('#hud-sound'); await page.wait_for_timeout(300)
+        await page.click('#menu-settings'); await page.wait_for_timeout(300)
         await page.screenshot(path=os.path.join(OUT, 'sound-panel.png'))
         await page.click('#snd-done')
         check('unmuted again', not (await A())['settings']['muted'])
 
         # ---------- leaving the app ----------
-        await tap(200, 520); await page.wait_for_timeout(600)
+        await tap(200, 720); await page.wait_for_timeout(600)
         await ev("""Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
                    document.dispatchEvent(new Event('visibilitychange'));""")
         await page.wait_for_timeout(300)
@@ -223,7 +223,7 @@ async def main():
         d = await D()
         check('audio session declared as "playback" (not "ambient", which the silent switch mutes)', await ev2('navigator.audioSession.type') == 'playback' and d['session'] == 'playback', str(d['session']))
         check('before any tap: diagnostics report files loaded, not unlocked', d['files'] == 20 and d['filesTotal'] == 20 and not d['unlocked'] and d['errors'] == [], str(d))
-        await pg.click('#hud-sound'); await pg.wait_for_timeout(400)
+        await pg.click('#menu-settings'); await pg.wait_for_timeout(400)
         txt = await ev2("document.getElementById('snd-diag').textContent")
         check('sound panel shows the diagnostics (files, context, unlock, session, output, playing, errors)',
               all(k in txt for k in ('FILES', '20/20', 'CONTEXT', 'SESSION', 'playback', 'OUTPUT', 'PLAYING', 'ERRORS')), txt.replace('\n', ' | '))

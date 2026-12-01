@@ -15,6 +15,7 @@ export function createPlayer(pcfg, laneWidth) {
     tilt: 0, prevTilt: 0,
     bump: 0, bumpDir: 0,
     lastLatency: 0,
+    laneChangeSec: pcfg.laneChangeSec, // per car (garage); the default is the coupe's
 
     reset() {
       p.lane = 1;
@@ -51,7 +52,7 @@ export function createPlayer(pcfg, laneWidth) {
         }
       }
 
-      if (p.t < 1) p.t = Math.min(1, p.t + dt / pcfg.laneChangeSec);
+      if (p.t < 1) p.t = Math.min(1, p.t + dt / p.laneChangeSec);
       let offset = 0;
       if (p.bump > 0) {
         p.bump = Math.max(0, p.bump - dt / 0.22);

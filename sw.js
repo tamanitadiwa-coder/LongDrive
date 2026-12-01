@@ -8,7 +8,7 @@
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'longdrive-v0.3.2';
+const CACHE_VERSION = 'longdrive-v0.4.0';
 
 const CORE_FILES = [
   './',
@@ -37,6 +37,21 @@ const CORE_FILES = [
   './js/game/progression.js',
   './js/game/game.js',
   './js/ui/hud.js',
+  './js/ui/garage.js',
+  './assets/garage/garage.json',
+  './assets/garage/coupe.webp',
+  './assets/garage/veloce.webp',
+  './assets/garage/furia.webp',
+  './assets/garage/atlas.webp',
+  './assets/garage/kestrel.webp',
+  './assets/vehicles/veloce.webp',
+  './assets/vehicles/veloce-shadow.webp',
+  './assets/vehicles/furia.webp',
+  './assets/vehicles/furia-shadow.webp',
+  './assets/vehicles/atlas.webp',
+  './assets/vehicles/atlas-shadow.webp',
+  './assets/vehicles/kestrel.webp',
+  './assets/vehicles/kestrel-shadow.webp',
   './assets/fonts/saira-latin-800-italic.woff2',
   './assets/fonts/saira-latin-600-normal.woff2',
   './assets/vehicles/vehicles.json',

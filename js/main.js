@@ -4,7 +4,7 @@
 //                                    │
 //   render (every display frame) ◄───┘   reads state, never changes it
 
-import { CONFIG } from './config.js';
+import { CONFIG, GARAGE } from './config.js';
 import { createLoop } from './core/loop.js';
 import { createRenderer } from './core/renderer.js';
 import { createStateMachine, STATES } from './core/state.js';
@@ -16,6 +16,7 @@ import { createAudio } from './core/audio.js';
 import { loadAssets } from './game/assets.js';
 import { createGame } from './game/game.js';
 import { createHud } from './ui/hud.js';
+import { createGarage } from './ui/garage.js';
 import { capacityFor, nextUnlock } from './game/progression.js';
 
 const stage = document.getElementById('stage');
@@ -24,7 +25,7 @@ const canvas = document.getElementById('view');
 const renderer = createRenderer(canvas, CONFIG.render);
 const state = createStateMachine(STATES.BOOT);
 const input = createInput(stage, CONFIG.input);
-const storage = createStorage({ ...CONFIG.storage, maxGhostCapacity: CONFIG.ghost.maxCapacity });
+const storage = createStorage({ ...CONFIG.storage, maxGhostCapacity: CONFIG.ghost.maxCapacity, garage: GARAGE });
 const params = new URLSearchParams(location.search);
 const audio = createAudio({ version: CONFIG.version });
 
@@ -53,10 +54,56 @@ const hud = createHud(document.getElementById('ui'), {
     }
   },
   onTest: (kind) => { audio.test(kind).then(() => hud.setDiag(audio.diagnostics())); },
+  onPlay: () => { if (game && state.is(STATES.READY) && !splashOpen) state.go(STATES.PLAYING); },
+  onGarage: () => openGarage(true),
+  onMenu: () => { if (state.is(STATES.GAME_OVER)) state.go(STATES.READY); },
 });
 let diagTimer = 0;
 hud.setSound(audio.settings);
 audio.music.start(); // optional music: begins after the first tap, if its volume is above 0
+
+// ---------- Garage (Stage 2.5) ----------
+
+const carById = (id) => GARAGE.cars.find((c) => c.id === id) || GARAGE.cars[0];
+let carKey = '';
+
+/** Puts the selected car, in its paint, into the game (only between runs). */
+async function applyCar() {
+  if (!game) return;
+  const gsave = storage.data.garage;
+  const car = carById(gsave.selected);
+  const paint = GARAGE.paints[gsave.paint[car.id]] || GARAGE.paints[car.paint];
+  const key = car.id + '|' + paint.hex;
+  if (key === carKey) return;
+  try {
+    const rec = await game.assets.loadPlayer(car.sprite, paint.hex, { w: car.w, l: car.l });
+    game.setPlayerCar(rec, car);
+    carKey = key;
+  } catch (err) {
+    console.warn('[garage] could not load car', err); // keep driving the current car
+  }
+}
+
+const garage = createGarage({
+  root: document.getElementById('ui'),
+  storage,
+  cars: GARAGE.cars,
+  paints: GARAGE.paints,
+  version: CONFIG.version,
+  handlers: {
+    onClose: () => openGarage(false),
+    onDrive: () => { openGarage(false); if (state.is(STATES.READY)) state.go(STATES.PLAYING); },
+    onCarChange: () => applyCar(),
+    onUi: () => audio.ui('tap'),
+  },
+});
+
+function openGarage(on) {
+  if (on && (!game || !state.is(STATES.READY))) return;
+  garage.show(on);
+  hud.setGarage(on);
+  input.lanes.clear();
+}
 
 // ---------- GHOST + progression ----------
 
@@ -164,6 +211,19 @@ const NAV = { [INTENT.NAV_UP]: 'up', [INTENT.NAV_DOWN]: 'down', [INTENT.NAV_LEFT
 
 function handleAction(a) {
   if (!game || splashOpen) return; // nothing starts behind the opening
+  if (garage.open) {
+    // Garage: ←/→ browse (unless a control is highlighted), ↑/↓ highlight,
+    // ✕/A/Enter press the highlight or Select/Drive, ○/B/Esc back to the menu.
+    const dir = NAV[a.type];
+    if (dir) {
+      if ((dir === 'left' || dir === 'right') && !hud.padFocused()) garage.browse(dir === 'left' ? -1 : 1);
+      else hud.padNav(dir);
+      return;
+    }
+    if (a.type === INTENT.CONFIRM) { if (!(a.source === 'pad' && hud.padActivate())) garage.action(); return; }
+    if (a.type === INTENT.BACK || a.type === INTENT.PAUSE) openGarage(false);
+    return;
+  }
   // Controller on menus: move / press the highlight, ○/B goes back.
   if (NAV[a.type]) { hud.padNav(NAV[a.type]); return; }
   if (hud.soundOpen) {
@@ -227,11 +287,12 @@ state.onChange((next, prev) => {
 function onGameOver(result) {
   const prevBest = storage.data.best;
   const prevCap = storage.data.career.ghostCapacity;
-  const rec = storage.recordRun(result.score, result); // once per run id
+  const rec = storage.recordRun(result.score, result); // once per run id (adds this run's distance)
   const cap = syncCapacity();
   const unlocked = !rec.duplicate && cap > prevCap;
-  lastResult = { ...result, isNew: rec.isBest, duplicate: rec.duplicate, capacity: cap, unlocked };
-  hud.gameOver(result, Math.max(prevBest, storage.data.best), rec.isBest, { unlocked, capacity: cap, line: careerLine(cap) });
+  const newCars = storage.unlockByDistance().map((id) => carById(id).name);
+  lastResult = { ...result, isNew: rec.isBest, duplicate: rec.duplicate, capacity: cap, unlocked, newCars };
+  hud.gameOver(result, Math.max(prevBest, storage.data.best), rec.isBest, { unlocked, capacity: cap, line: careerLine(cap), newCars });
   hud.setCareer(careerLine(cap));
   state.go(STATES.GAME_OVER);
 }
@@ -241,6 +302,10 @@ function onGameOver(result) {
 function update(dt) {
   pad.poll();
   for (const a of input.takeActions()) handleAction(a);
+  if (garage.open) {
+    // keyboard ←/→ arrive as lane changes: browse the garage with them
+    for (let l = input.lanes.take(); l; l = input.lanes.take()) garage.browse(l.dir === 'left' ? -1 : 1);
+  }
   if (!game) return;
   if (state.is(STATES.PLAYING) || state.is(STATES.READY) || state.is(STATES.GAME_OVER)) {
     game.update(dt, state.is(STATES.PLAYING) ? input.lanes : null);
@@ -254,6 +319,7 @@ function render(alpha) {
     renderer.clear('#000');
     return;
   }
+  if (garage.open) return; // the Garage covers the screen: don't draw the road behind it
   game.render(renderer.ctx, state.is(STATES.PAUSED) ? 1 : alpha);
   const ph = game.ghost;
   hud.setGhost(ph.charges, ph.capacity, ph.energy, ph.active, ph.active ? Math.max(0, ph.left) / PH.durationSec : 0, ph.relock > 0, ph.need);
@@ -290,7 +356,7 @@ const debug = isDebugEnabled()
   : null;
 
 if (debug) {
-  window.LongDrive = { CONFIG, state, input, storage, renderer, loop, debug, hud, pad, audio, get game() { return game; }, get lastResult() { return lastResult; } };
+  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, get game() { return game; }, get lastResult() { return lastResult; } };
 }
 
 // ---------- Lifecycle ----------
@@ -393,8 +459,11 @@ async function boot() {
     game.resize(renderer.ctx, renderer.view.width, renderer.view.height);
     renderer.onResize((v) => game.resize(renderer.ctx, v.width, v.height));
     game.attract(7);
+    storage.unlockByDistance(); // e.g. migrated distance already past a threshold
+    await applyCar();           // the selected car + paint from the garage
     state.go(STATES.READY);
     hud.ready();
+    if (storage.loadError) hud.toast('Saved progress could not be read — a copy was kept');
     assetsReady = true;
     endSplash();
   } catch (err) {

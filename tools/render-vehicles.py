@@ -36,13 +36,22 @@ UP = np.array([SA, 0.0, CA])           # screen up
 SUN = np.array([0.35, -0.45, 0.82]); SUN /= np.linalg.norm(SUN)
 HALF = SUN + V; HALF /= np.linalg.norm(HALF)
 
+def set_camera(elev_deg):
+    """Change the camera elevation (the garage turntable uses a lower one)."""
+    global ELEV, CA, SA, D, V, UP, HALF
+    ELEV = math.radians(elev_deg)
+    CA, SA = math.cos(ELEV), math.sin(ELEV)
+    D = np.array([CA, 0.0, -SA]); V = -D; UP = np.array([SA, 0.0, CA])
+    HALF = SUN + V; HALF /= np.linalg.norm(HALF)
+
+
 PPM = 100      # output pixels per metre
 SS = 3         # supersampling
 SH_PPM = 24    # shadow pixels per metre
 
 # ---------------------------------------------------------------- materials
 M_NONE, M_PAINT, M_GLASS, M_TRIM, M_CHROME, M_TAIL, M_HEAD, M_TYRE, M_RIM, M_PLATE, \
-    M_STRIPE, M_LIME, M_GRILLE, M_LIGHTBAR, M_BOX, M_CARBON, M_EXHAUST = range(17)
+    M_STRIPE, M_LIME, M_GRILLE, M_LIGHTBAR, M_BOX, M_CARBON, M_EXHAUST, M_LOUVER = range(18)
 
 P_BODY, P_TYRE, P_MIRROR, P_WING, P_RAIL, P_BOX, P_CHASSIS = range(1, 8)
 
@@ -109,6 +118,32 @@ SPECS = {
         cabin=0.84, belt_ledge=0.04, axles=(.18, .80), R=0.36, tw=0.25,
         gaps=[(.38, 'side'), (.58, 'side'), (.84, 'top')], cladding=True, rails=True, exhaust=1, plate=True, bpillar=.48,
         hatchback=True),
+    # ---- Garage cars (Stage 2.5) — original designs, no brands or logos ----
+    'veloce': dict(  # mid-engine supercar: long low nose, cab-forward, louvred engine cover
+        W=1.78, L=4.58, zb=0.11, nr=6, nf=4, nose=0.14, hips=0.06, tuck=0.08,
+        shoulder=[(0, .70), (.03, .80), (.10, .86), (.30, .86), (.44, .80), (.56, .70), (.76, .62), (.92, .56), (1, .44)],
+        roof=[(.30, .86), (.40, 1.02), (.47, 1.12), (.55, 1.13), (.60, 1.08), (.71, .66)],
+        cabin=0.66, belt_ledge=0.05, axles=(.20, .79), R=0.34, tw=0.30,
+        gaps=[(.80, 'top')], lightbar=True, exhaust_pos=[0.12], louvers=(.11, .29), plate=False),
+    'furia': dict(  # wedge supercar: sharp nose, flat tail, low wing
+        W=1.80, L=4.52, zb=0.10, nr=10, nf=3, nose=0.18, hips=0.05, tuck=0.09,
+        shoulder=[(0, .74), (.03, .82), (.10, .86), (.30, .86), (.46, .82), (.56, .70), (.80, .55), (.95, .46), (1, .38)],
+        roof=[(.28, .86), (.38, 1.00), (.46, 1.08), (.52, 1.09), (.58, 1.02), (.72, .62)],
+        cabin=0.62, belt_ledge=0.06, axles=(.20, .80), R=0.35, tw=0.32,
+        gaps=[(.82, 'top')], lightbar=True, wing=True, exhaust_pos=[0.06], louvers=(.10, .27), plate=False),
+    'atlas': dict(  # performance SUV: high body, big wheels, black cladding, quad exhaust
+        W=1.78, L=4.70, zb=0.27, nr=8, nf=6, nose=0.07, hips=0.04, tuck=0.06,
+        shoulder=[(0, 1.02), (.03, 1.08), (.08, 1.10), (.30, 1.11), (.60, 1.10), (.72, 1.06), (.86, 1.00), (.96, .94), (1, .82)],
+        roof=[(.05, 1.10), (.13, 1.46), (.24, 1.64), (.47, 1.70), (.59, 1.63), (.73, 1.11)],
+        cabin=0.80, belt_ledge=0.04, axles=(.18, .80), R=0.39, tw=0.29,
+        gaps=[(.38, 'side'), (.58, 'side'), (.84, 'top')], lightbar=True, exhaust_pos=[0.30, 0.42], plate=True, bpillar=.48,
+        hatchback=True, cladding=True),
+    'kestrel': dict(  # rear-engine GT: rounded nose, wide hips, long fastback roof
+        W=1.76, L=4.50, zb=0.12, nr=5, nf=4, nose=0.10, hips=0.07, tuck=0.07,
+        shoulder=[(0, .66), (.04, .76), (.14, .82), (.30, .84), (.50, .80), (.62, .74), (.80, .70), (.94, .64), (1, .52)],
+        roof=[(.06, .80), (.20, 1.00), (.36, 1.20), (.50, 1.24), (.58, 1.20), (.70, .76)],
+        cabin=0.72, belt_ledge=0.05, axles=(.19, .80), R=0.33, tw=0.28,
+        gaps=[(.47, 'side'), (.82, 'top')], lightbar=True, exhaust_pos=[0.10], plate=True, hatchback=True),
     'van': dict(
         W=1.80, L=5.24, zb=0.22, nr=11, nf=6, nose=0.06, hips=0.0, tuck=0.05,
         shoulder=[(0, 1.02), (.03, 1.06), (.50, 1.08), (.74, 1.06), (.86, 1.00), (.96, .92), (1, .80)],
@@ -224,6 +259,17 @@ def build_body(sp, mesh, s_range=(0.0, 1.0), ns=150):
             y = (wc - rr) * (1 - t)
             pts.append((y, zt + crown * (1 - (y / max(wc, 1e-3)) ** 2) * (1 if gi > 0.05 else 0.6)))
         pts = np.array(pts)
+        # Fenders: over each axle the outer body rises enough to cover the tyre
+        # (low supercars), blending flat towards the centre of the bonnet/deck.
+        fb = 0.0
+        for a in sp['axles']:
+            need = 2 * sp['R'] + 0.07 - float(pchip(sp['shoulder'], a))
+            if need > 0: fb += need * math.exp(-((s[i] - a) / 0.075) ** 2)
+        if fb > 1e-4 and gi < 0.05:
+            yy = pts[:, 0]
+            w8 = np.clip((yy / max(h, 1e-3) - 0.45) / 0.35, 0, 1)
+            w8 = w8 * w8 * (3 - 2 * w8) * (pts[:, 1] > z_sh - 0.35)
+            pts[:, 1] = pts[:, 1] + fb * w8
         right = np.column_stack([np.full(len(pts), (s[i] - 0.5) * L), pts[:, 0], pts[:, 1]])
         left = right[::-1].copy(); left[:, 1] *= -1
         rows.append(np.concatenate([right, left[1:]]))
@@ -353,11 +399,15 @@ def project(P):
     return P[..., 1], P[..., 0] * SA + P[..., 2] * CA, P @ D
 
 
-def rasterise(tris, norms, parts, bounds, ppm):
+def rasterise(tris, norms, parts, bounds, ppm, local=None):
+    """local = (tris_local, norms_local): car-space copies for materials when
+    the car is rotated (turntable); returned as extra buffers."""
     (x0, x1, u0, u1) = bounds
     Wp = int(math.ceil((x1 - x0) * ppm)); Hp = int(math.ceil((u1 - u0) * ppm))
     zbuf = np.full((Hp, Wp), np.inf)
     nbuf = np.zeros((Hp, Wp, 3)); pbuf = np.zeros((Hp, Wp, 3)); part = np.zeros((Hp, Wp), np.int16)
+    if local is not None:
+        lp_buf = np.zeros((Hp, Wp, 3)); ln_buf = np.zeros((Hp, Wp, 3))
     sx, su, dep = project(tris)
     X = (sx - x0) * ppm; Y = (u1 - su) * ppm
     for i in range(len(tris)):
@@ -382,8 +432,15 @@ def rasterise(tris, norms, parts, bounds, ppm):
         nbuf[mny:mxy + 1, mnx:mxx + 1][win] = ww @ norms[i]
         pbuf[mny:mxy + 1, mnx:mxx + 1][win] = ww @ tris[i]
         part[mny:mxy + 1, mnx:mxx + 1][win] = parts[i]
+        if local is not None:
+            lp_buf[mny:mxy + 1, mnx:mxx + 1][win] = ww @ local[0][i]
+            ln_buf[mny:mxy + 1, mnx:mxx + 1][win] = ww @ local[1][i]
     nl = np.linalg.norm(nbuf, axis=2, keepdims=True)
     nbuf = np.where(nl > 0, nbuf / np.maximum(nl, 1e-9), nbuf)
+    if local is not None:
+        ll = np.linalg.norm(ln_buf, axis=2, keepdims=True)
+        ln_buf = np.where(ll > 0, ln_buf / np.maximum(ll, 1e-9), ln_buf)
+        return zbuf, nbuf, pbuf, part, lp_buf, ln_buf
     return zbuf, nbuf, pbuf, part
 
 
@@ -460,16 +517,26 @@ def assign_materials(name, sp, prof, n, p, part):
     if ex:
         centres = {1: [0.42], 2: [0.40], 4: [0.30, 0.42]}[ex] if name != 'player' else [0.10, 0.22]
         sides = (-1,) if ex == 1 else (-1, 1)
+    if sp.get('exhaust_pos'):
+        ex, centres, sides = 2, sp['exhaust_pos'], (-1, 1)
+    if ex:
         for c in centres:
             for sd in sides:
                 e = rear & (((y - sd * c) ** 2) / 0.05 ** 2 + ((z - (zb + 0.10)) ** 2) / 0.035 ** 2 < 1)
                 mat[e] = M_EXHAUST
+    if sp.get('louvers'):
+        l0, l1 = sp['louvers']
+        lv = body & ~above & (nz > 0.5) & (s > l0) & (s < l1) & (ay < hw * 0.55)
+        mat[lv] = M_LOUVER
     # front: headlights + grille
     front = body & (nx > 0.25) & ~above
-    head = front & (z > zs - 0.15) & (z < zs - 0.03) & (ay > hw * 0.56) & (ay < hw * 0.93)
+    head = body & ~above & (s > 0.92) & (nx > 0.15) & (z > zs - 0.11) & (z < zs - 0.01) & (ay > hw * 0.58) & (ay < hw * 0.90)
     mat[head] = M_HEAD
     grille = front & (ay < hw * 0.48) & (z > zb + 0.10) & (z < zs - 0.12)
     mat[grille] = M_GRILLE
+    # lower front intake band (visible in the garage's front views)
+    intake = front & (s > 0.93) & (ay < hw * 0.86) & (z > zb + 0.02) & (z < zb + 0.16)
+    mat[intake] = M_GRILLE
     # lower body: black rocker / SUV cladding
     rock_h = 0.10 if not sp.get('cladding') else 0.26
     rocker = body & (z < zb + rock_h) & (mat == M_PAINT)
@@ -565,12 +632,16 @@ def shade(name, sp, prof, n, p, part, mat, gap):
     refl = np.clip(I * (0.30 + 0.70 * Fg) + sheen, 0, 1.2)[..., None] * np.array([0.70, 0.80, 0.92])
     gcol = np.array([0.03, 0.04, 0.055]) * Lv[..., None] + refl * 0.42 + spec_sun[..., None]
     base[gl] = np.clip(gcol, 0, 1)[gl]
-    tr = (mat == M_TRIM) | (mat == M_GRILLE) | (mat == M_CARBON)
+    tr = (mat == M_TRIM) | (mat == M_GRILLE) | (mat == M_CARBON) | (mat == M_LOUVER)
     tcol = np.array([0.045, 0.048, 0.052]) * Lv[..., None] + (F * I * 0.35 + spec_sun * 0.5)[..., None]
     gm = mat == M_GRILLE
     tcol_g = tcol * (0.7 + 0.3 * (np.sin(p[..., 1] * 140) > 0))[..., None]
     base[tr] = np.clip(tcol, 0, 1)[tr]
     base[gm] = np.clip(tcol_g, 0, 1)[gm]
+    lvm = mat == M_LOUVER  # slats across the engine cover
+    slat = (0.55 + 0.6 * (np.sin(p[..., 0] * 2 * math.pi / 0.045) > 0.2))[..., None]
+    base[lvm] = np.clip(tcol * slat + 0.03, 0, 1)[lvm]
+    spec_a[lvm] = np.clip(F * I * 0.5, 0, 1)[lvm]
     ch = (mat == M_CHROME) | (mat == M_EXHAUST)
     ccol = np.clip(I * 0.62 + 0.06, 0, 1.1)[..., None] * np.array([0.92, 0.94, 0.97])
     base[ch] = np.clip(ccol * np.where(mat == M_EXHAUST, 0.55, 1.0)[..., None], 0, 1)[ch]
@@ -582,7 +653,7 @@ def shade(name, sp, prof, n, p, part, mat, gap):
     lb = mat == M_LIGHTBAR
     base[lb] = np.array([0.95, 0.12, 0.10])
     hl = mat == M_HEAD
-    hcol = np.array([0.80, 0.84, 0.88]) * (0.45 + 0.45 * Lv)[..., None] + (I * 0.25 + spec_sun)[..., None]
+    hcol = np.array([0.42, 0.46, 0.52]) * (0.45 + 0.45 * Lv)[..., None] + (I * 0.22 + spec_sun)[..., None]
     base[hl] = np.clip(hcol, 0, 1)[hl]
     ty = mat == M_TYRE
     base[ty] = (np.array([0.055, 0.055, 0.06]) * (0.6 + 0.7 * Lv)[..., None])[ty]
@@ -717,7 +788,99 @@ def render(name):
     return meta
 
 
+# ---------------------------------------------------------------- garage turntable
+GARAGE = {'coupe': 'player', 'veloce': 'veloce', 'furia': 'furia', 'atlas': 'atlas', 'kestrel': 'kestrel'}
+TT_FRAMES, TT_COLS, TT_ELEV, TT_PPM, TT_SS = 16, 4, 14.0, 76, 2
+
+
+def rot_z(P, a):
+    c, s_ = math.cos(a), math.sin(a)
+    out = P.copy()
+    out[..., 0] = P[..., 0] * c - P[..., 1] * s_
+    out[..., 1] = P[..., 0] * s_ + P[..., 1] * c
+    return out
+
+
+def render_turntable(gid):
+    """16 views around the car at a low showroom angle → one WebP atlas:
+    rows of frames, three layers stacked (base / clear coat / paint mask),
+    with a soft floor shadow baked into the base layer."""
+    name = GARAGE[gid]
+    sp = SPECS[name]
+    (tris, norms, parts), prof = build_vehicle(name)
+    set_camera(TT_ELEV)
+    yaws = [math.radians(-125) + 2 * math.pi * k / TT_FRAMES for k in range(TT_FRAMES)]
+    # frame bounds that fit every angle (shadow included), centred on the car
+    ext = max(sp['L'], sp['W']) / 2 + 0.35
+    hx = 0
+    u_lo, u_hi = 1e9, -1e9
+    for a in yaws:
+        sx, su, _ = project(rot_z(tris, a))
+        hx = max(hx, np.abs(sx).max())
+        u_lo, u_hi = min(u_lo, su.min()), max(u_hi, su.max())
+    hx = max(hx, ext) + 0.05
+    u_lo = min(u_lo, -ext * SA) - 0.08
+    bounds = (-hx, hx, u_lo, u_hi + 0.05)
+    ppm = TT_PPM * TT_SS
+    fw = int(math.ceil((bounds[1] - bounds[0]) * TT_PPM)); fh = int(math.ceil((bounds[3] - bounds[2]) * TT_PPM))
+    rows = math.ceil(TT_FRAMES / TT_COLS)
+    atlas = Image.new('RGBA', (fw * TT_COLS, fh * rows * 3), (0, 0, 0, 0))
+    for k, a in enumerate(yaws):
+        tw_ = rot_z(tris, a); nw = rot_z(norms, a)
+        _, n, p, part, lp, ln = rasterise(tw_, nw, parts, bounds, ppm, local=(tris, norms))
+        cov = (part > 0).astype(float)
+        mat, gap = assign_materials(name, sp, prof, ln, lp, part)
+        base, mask, spec_a, spec_c, emis = shade(name, sp, prof, n, lp, part, mat, gap)
+        # floor shadow: the car's footprint on the ground, softened
+        Hp, Wp = part.shape
+        gy, gu = np.meshgrid(bounds[0] + (np.arange(Wp) + 0.5) / ppm, bounds[3] - (np.arange(Hp) + 0.5) / ppm)
+        gx = gu / SA                               # ground point (camera space)
+        c_, s_ = math.cos(-a), math.sin(-a)
+        lx = gx * c_ - gy * s_; ly = gx * s_ + gy * c_   # back into car space
+        hw = np.interp(lx / sp['L'] + 0.5, prof['s'], prof['hw'], left=0, right=0)
+        foot = (np.abs(ly) < hw + 0.04).astype(float)
+        soft = blur(foot, 0.22 * ppm) * 0.75 + blur(foot, 0.06 * ppm) * 0.35
+        sh = np.clip(soft, 0, 0.92) * (1 - cov)
+        base = base * cov[..., None]
+        A = cov + sh                          # base layer alpha: car + shadow (black)
+        spec_rgb = spec_c * spec_a[..., None]
+        f = TT_SS
+        Ad = downsample(A, f); Bd = downsample(base, f)
+        Md = downsample(mask * cov, f); Sa = downsample(spec_a, f); Srgb = downsample(spec_rgb, f)
+
+        def to_img(rgb_pm, al):
+            rgb = np.where(al[..., None] > 1e-4, rgb_pm / np.maximum(al[..., None], 1e-4), 0)
+            arr = np.dstack([np.clip(rgb, 0, 1), np.clip(al, 0, 1)])
+            return Image.fromarray((arr * 255 + 0.5).astype(np.uint8), 'RGBA')
+
+        cx, cy = (k % TT_COLS) * fw, (k // TT_COLS) * fh
+        L0 = to_img(Bd, Ad).crop((0, 0, fw, fh))
+        L1 = to_img(Srgb, Sa).crop((0, 0, fw, fh))
+        L2 = Image.fromarray((np.dstack([np.ones_like(Md)] * 3 + [np.clip(Md, 0, 1)]) * 255 + .5).astype(np.uint8), 'RGBA').crop((0, 0, fw, fh))
+        atlas.paste(L0, (cx, cy)); atlas.paste(L1, (cx, cy + fh * rows)); atlas.paste(L2, (cx, cy + 2 * fh * rows))
+        print(f'  {gid} frame {k + 1}/{TT_FRAMES}', end='\r', flush=True)
+    os.makedirs(os.path.join(OUT, '..', 'garage'), exist_ok=True)
+    path = os.path.join(ROOT, 'assets', 'garage', f'{gid}.webp')
+    atlas.save(path, 'WEBP', quality=72, alpha_quality=80, method=6)
+    set_camera(49.0)
+    return dict(file=f'{gid}.webp', frames=TT_FRAMES, cols=TT_COLS, rows=rows, fw=fw, fh=fh, ppm=TT_PPM,
+                ax=round(-bounds[0] * TT_PPM, 2), ay=round(bounds[3] * TT_PPM, 2), elev=TT_ELEV,
+                bytes=os.path.getsize(path))
+
+
+def main_garage(ids):
+    path = os.path.join(ROOT, 'assets', 'garage', 'garage.json')
+    meta = json.load(open(path)) if os.path.exists(path) else {}
+    for gid in ids:
+        meta[gid] = render_turntable(gid)
+        print(f'{gid:8s} {meta[gid]["fw"]}x{meta[gid]["fh"]} x{TT_FRAMES}  {meta[gid]["bytes"] / 1024:.0f} KB')
+    json.dump({k: meta[k] for k in GARAGE if k in meta}, open(path, 'w'), indent=1)
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == '--garage':
+        main_garage(sys.argv[2:] or list(GARAGE))
+        return
     names = sys.argv[1:] or list(SPECS)
     meta_path = os.path.join(OUT, 'vehicles.json')
     meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}

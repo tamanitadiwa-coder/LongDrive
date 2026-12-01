@@ -1,5 +1,5 @@
 // Headless gameplay verification (Node): fairness, near-miss, collisions, scoring.
-import { CONFIG, VEHICLES } from '../js/config.js';
+import { CONFIG, VEHICLES, GARAGE } from '../js/config.js';
 import { createGame } from '../js/game/game.js';
 import { capacityFor, nextUnlock } from '../js/game/progression.js';
 
@@ -431,6 +431,45 @@ function encounter(g, c, maxSec = 12) {
   check('progression: 29,999 → 2, 30,000 → 3', cap(29999) === 2 && cap(30000) === 3);
   check('progression: never above 3, however high', cap(1e9) === 3 && capacityFor(1e9, [...PH.unlocks, { charges: 5, careerScore: 50000 }], PH.maxCapacity) === 3);
   check('progression: next milestone reported', nextUnlock(1, PH.unlocks, 3).careerScore === 10000 && nextUnlock(2, PH.unlocks, 3).careerScore === 30000 && nextUnlock(3, PH.unlocks, 3) === null);
+}
+
+// ---------- Garage cars in gameplay (Stage 2.5) ----------
+{
+  const LANE = CONFIG.view.laneWidth;
+  for (const car of GARAGE.cars) {
+    check(`garage ${car.name}: hitbox fits the lane with room to spare (≥ 0.6 m each side)`, (LANE - car.w) / 2 >= 0.6 && car.w <= 1.82 && car.l <= 4.8, `${car.w} × ${car.l} m`);
+  }
+  const lcs = GARAGE.cars.map((c) => c.laneChangeSec), ws = GARAGE.cars.map((c) => c.w);
+  check('garage: handling differences are modest (lane change within ±6% of the starter)', lcs.every((v) => Math.abs(v / lcs[0] - 1) <= 0.06), lcs.join(' / '));
+  check('garage: faster-steering cars are not also narrower than the starter (balanced)', GARAGE.cars.every((c) => c.laneChangeSec >= lcs[0] || c.w >= ws[0]));
+  // the selected car's size and steering really drive the simulation
+  const g = quietRun(70);
+  const furia = GARAGE.cars.find((c) => c.id === 'furia');
+  g.setPlayerCar(null, furia);
+  check('setPlayerCar: collision box and lane-change time follow the selected car', g.P.w === furia.w && g.P.l === furia.l && g.player.laneChangeSec === furia.laneChangeSec);
+  g.player.steer(-1);
+  let frames = 0; while (g.player.t < 1 && frames < 60) { g.update(1 / 60, { take: () => null }); frames++; }
+  check('setPlayerCar: lane change takes the car\'s own time', Math.abs(frames / 60 - furia.laneChangeSec) < 0.034, `${(frames / 60).toFixed(3)} s`);
+  // a car exactly beside the wider car's box edge collides, but not the coupe's
+  const edge = (w, latFor = w) => { const gg = quietRun(71); gg.setPlayerCar(null, w); let crashed = false; gg.hooks.crash = () => { crashed = true; };
+    const lat = (VEHICLES.hatch.w + latFor.w) / 2 * 0.86 - 0.005; // just inside latFor's box
+    gg.traffic.cars.push({ id: 1, type: 'hatch', color: 'white', lane: 1, lat, len: 4, w: VEHICLES.hatch.w, z: gg.dist + 3, prevZ: gg.dist + 3, v: gg.speed, passed: false });
+    for (let i = 0; i < 5; i++) gg.update(1 / 60, { take: () => null });
+    return crashed; };
+  check('hitbox width follows the car: an edge contact crashes the wide Furia but misses the narrower Arrow',
+    edge(furia) && edge(GARAGE.cars[0]) && !edge(GARAGE.cars[0], furia));
+  // distance of a run = metres of THIS run (not the start screen's scenery drift)
+  const h = newGame(); h.attract(7);
+  for (let i = 0; i < 600; i++) h.update(1 / 60, null);
+  const drift = h.dist;
+  h.startRun(72);
+  h.traffic.update = ((o) => (dt, dist, rt, lvl, sa, pl) => o(dt, dist, rt, lvl, sa, pl, false))(h.traffic.update);
+  for (let i = 0; i < 60 * 10; i++) h.update(1 / 60, { take: () => null });
+  const c = { id: 2, type: 'sedan', color: 'white', lane: 1, lat: 0, len: 4.64, w: 1.62, z: h.dist + 8, prevZ: h.dist + 8, v: 1, passed: false };
+  h.traffic.cars.push(c);
+  let res = null; h.hooks.crash = (r) => { res = r; };
+  for (let i = 0; i < 120 && !res; i++) h.update(1 / 60, { take: () => null });
+  check('run distance counts only the run itself (start-screen drift excluded)', drift > 100 && res && res.distance > 280 && res.distance < 400 && res.distance <= res.score, `drift ${drift.toFixed(0)} m, run ${res && res.distance} m, score ${res && res.score}`);
 }
 
 const failed = results.filter((r) => !r).length;

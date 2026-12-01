@@ -14,6 +14,22 @@
 //    higher of the two, so progress can't silently go backwards.
 //  • Each run is recorded at most once (by its run id), so reloads or a
 //    repeated callback can never add the same score twice.
+//  • Schema 2 (Stage 2.5) adds cumulative distance and the garage. Older
+//    saves are migrated in memory; the untouched original is kept under
+//    `<key>.v1` before the first write. A save that cannot be read or
+//    migrated is copied to `<key>.unreadable` and never overwritten.
+
+let GARAGE_DEF = null; // { cars: [{ id, paint }], paints: {…} } — set by createStorage
+
+function garageDefaults() {
+  const owned = {}, paint = {};
+  for (const c of GARAGE_DEF ? GARAGE_DEF.cars : []) {
+    owned[c.id] = c.unlockKm === 0;
+    paint[c.id] = c.paint;
+  }
+  const first = GARAGE_DEF ? GARAGE_DEF.cars[0].id : 'coupe';
+  return { selected: first, owned, paint };
+}
 
 function defaults(schemaVersion) {
   return {
@@ -31,7 +47,10 @@ function defaults(schemaVersion) {
       score: 0,          // total score across all finished runs
       ghostCapacity: 1,  // permanently unlocked Ghost STORAGE (max charges held)
       lastRunId: '',     // id of the last recorded run (duplicate guard)
+      distance: 0,       // metres driven across all finished runs (garage unlocks)
+      distanceEstimated: false, // true if older runs were credited by estimate (migration)
     },
+    garage: garageDefaults(),
   };
 }
 
@@ -67,7 +86,22 @@ function mergeInto(base, saved) {
 }
 
 // Upgrade older save formats here when the schema changes.
-function migrate(saved /* , fromVersion */) {
+function migrate(saved, fromVersion) {
+  const from = Number.isFinite(fromVersion) ? fromVersion : 1;
+  if (from < 2) {
+    // v1 → v2: keep everything; add distance + garage. The starter coupe —
+    // the car every v1 player already drives — is owned and selected.
+    const career = isPlainObject(saved.career) ? saved.career : (saved.career = {});
+    const stats = isPlainObject(saved.stats) ? saved.stats : {};
+    if (!Number.isFinite(career.distance)) {
+      const score = Number.isFinite(career.score) ? career.score : 0;
+      const nm = Number.isFinite(stats.nearMisses) ? stats.nearMisses : 0;
+      const per = GARAGE_DEF ? GARAGE_DEF.migrateBonusPerNearMiss : 150;
+      career.distance = Math.max(0, Math.floor(score - nm * per));
+      career.distanceEstimated = career.distance > 0;
+    }
+    if (!isPlainObject(saved.garage)) saved.garage = garageDefaults();
+  }
   return saved;
 }
 
@@ -87,14 +121,26 @@ function validate(data, maxGhostCapacity) {
   const c = data.career;
   c.ghostCapacity = Math.max(1, Math.min(maxGhostCapacity, Math.floor(c.ghostCapacity) || 1));
   c.score = Math.max(0, Math.floor(c.score) || 0);
+  c.distance = Math.max(0, Math.floor(c.distance) || 0);
   data.best = Math.max(0, Math.floor(data.best) || 0);
+  if (GARAGE_DEF) {
+    const g = data.garage;
+    const first = GARAGE_DEF.cars[0].id;
+    g.owned[first] = true; // the starter can never be lost
+    for (const car of GARAGE_DEF.cars) {
+      if (!(g.paint[car.id] in GARAGE_DEF.paints)) g.paint[car.id] = car.paint;
+    }
+    if (!g.owned[g.selected]) g.selected = first;
+  }
   return data;
 }
 
-export function createStorage({ key, schemaVersion, maxGhostCapacity = 3 }) {
+export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage = null }) {
+  GARAGE_DEF = garage;
   const available = probe();
   let data = defaults(schemaVersion);
   let loadError = null;
+  let migratedFrom = null;
 
   const backupKey = key + '.bak';
   let restoredFromBackup = false;
@@ -102,10 +148,25 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3 }) {
   if (available) {
     let main = null;
     let backup = null;
+    let rawMain = null;
     try {
-      main = parseSave(localStorage.getItem(key), schemaVersion);
+      rawMain = localStorage.getItem(key);
+      if (rawMain) {
+        const v = JSON.parse(rawMain).version;
+        if (v !== schemaVersion) {
+          migratedFrom = Number.isFinite(v) ? v : 1;
+          // Keep the original, untouched, before anything is written.
+          const keep = `${key}.v${migratedFrom}`;
+          if (localStorage.getItem(keep) === null) localStorage.setItem(keep, rawMain);
+        }
+      }
+      main = parseSave(rawMain, schemaVersion);
     } catch (err) {
       loadError = String(err && err.message ? err.message : err);
+      // Never overwrite a save we could not read: park the original first.
+      try {
+        if (rawMain && localStorage.getItem(key + '.unreadable') === null) localStorage.setItem(key + '.unreadable', rawMain);
+      } catch (_) { /* storage full: the main key is left as it was until the next save */ }
     }
     try {
       backup = parseSave(localStorage.getItem(backupKey), schemaVersion);
@@ -122,6 +183,10 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3 }) {
         }
         data.career.ghostCapacity = Math.max(data.career.ghostCapacity, backup.career.ghostCapacity);
         data.stats.runs = Math.max(data.stats.runs, backup.stats.runs);
+        data.career.distance = Math.max(data.career.distance, backup.career.distance);
+        for (const id of Object.keys(data.garage.owned)) {
+          if (backup.garage.owned[id]) data.garage.owned[id] = true; // unlocks never go backwards
+        }
       }
     } else if (backup) {
       data = backup; // main copy missing or corrupt → restore from backup
@@ -153,6 +218,10 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3 }) {
     get restoredFromBackup() {
       return restoredFromBackup;
     },
+    /** Schema version the save was migrated from this launch (null if none). */
+    get migratedFrom() {
+      return migratedFrom;
+    },
     /** Read-only view for display. Change data through the methods below. */
     get data() {
       return data;
@@ -170,6 +239,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3 }) {
       if (Number.isFinite(score) && score > 0) data.career.score += Math.floor(score);
       if (extra && extra.runId) data.career.lastRunId = String(extra.runId);
       if (extra) {
+        if (Number.isFinite(extra.distance) && extra.distance > 0) data.career.distance += Math.floor(extra.distance);
         if (Number.isFinite(extra.nearMisses)) data.stats.nearMisses += extra.nearMisses;
         if (Number.isFinite(extra.bestCombo) && extra.bestCombo > data.stats.bestCombo) data.stats.bestCombo = extra.bestCombo;
       }
@@ -184,6 +254,35 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3 }) {
       const next = Math.min(max, Math.max(data.career.ghostCapacity, Math.floor(n)));
       if (next === data.career.ghostCapacity) return false;
       data.career.ghostCapacity = next;
+      save();
+      return true;
+    },
+
+    // ---- Garage ----
+    /** Unlocks every car whose distance threshold is met. Returns the newly unlocked ids. */
+    unlockByDistance() {
+      if (!GARAGE_DEF) return [];
+      const fresh = [];
+      for (const car of GARAGE_DEF.cars) {
+        if (!data.garage.owned[car.id] && data.career.distance >= car.unlockKm * 1000) {
+          data.garage.owned[car.id] = true;
+          fresh.push(car.id);
+        }
+      }
+      if (fresh.length) save();
+      return fresh;
+    },
+    /** Selects an OWNED car. Returns false for a locked or unknown car. */
+    selectCar(id) {
+      if (!data.garage.owned[id]) return false;
+      data.garage.selected = id;
+      save();
+      return true;
+    },
+    /** Sets the paint of an owned car. */
+    setPaint(id, paint) {
+      if (!data.garage.owned[id] || !GARAGE_DEF || !(paint in GARAGE_DEF.paints)) return false;
+      data.garage.paint[id] = paint;
       save();
       return true;
     },

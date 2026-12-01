@@ -1,0 +1,67 @@
+{
+ "coupe": {
+  "file": "coupe.webp",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "fw": 408,
+  "fh": 170,
+  "ppm": 76,
+  "ax": 203.68,
+  "ay": 114.62,
+  "elev": 14.0,
+  "bytes": 229376
+ },
+ "veloce": {
+  "file": "veloce.webp",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "fw": 409,
+  "fh": 159,
+  "ppm": 76,
+  "ax": 204.44,
+  "ay": 104.26,
+  "elev": 14.0,
+  "bytes": 215946
+ },
+ "furia": {
+  "file": "furia.webp",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "fw": 405,
+  "fh": 175,
+  "ppm": 76,
+  "ax": 202.16,
+  "ay": 120.08,
+  "elev": 14.0,
+  "bytes": 224390
+ },
+ "atlas": {
+  "file": "atlas.webp",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "fw": 418,
+  "fh": 207,
+  "ppm": 76,
+  "ax": 209.0,
+  "ay": 150.64,
+  "elev": 14.0,
+  "bytes": 220062
+ },
+ "kestrel": {
+  "file": "kestrel.webp",
+  "frames": 16,
+  "cols": 4,
+  "rows": 4,
+  "fw": 403,
+  "fh": 163,
+  "ppm": 76,
+  "ax": 201.4,
+  "ay": 108.22,
+  "elev": 14.0,
+  "bytes": 205088
+ }
+}
