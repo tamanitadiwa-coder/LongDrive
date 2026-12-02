@@ -101,10 +101,15 @@ export function createGame(assets) {
   };
 
   // ---------- Lifecycle ----------
-  function resetWorld(seed) {
+  /**
+   * keepRoad: the road, scenery and distance carry on exactly where they are
+   * (pressing Play, restarting, returning to the menu). Without it — only at
+   * boot — the world is built from scratch at distance 0.
+   */
+  function resetWorld(seed, keepRoad = false) {
     g.seed = seed >>> 0;
     rng.reseed(g.seed);
-    g.dist = g.prevDist = 0;
+    if (!keepRoad) g.dist = g.prevDist = 0;
     g.runTime = 0;
     g.crashT = 0;
     g.flash = g.shake = g.nearFlash = 0;
@@ -122,22 +127,26 @@ export function createGame(assets) {
     player.reset();
     scoring.reset();
     traffic.reset(rng);
-    env.reset(rng, 0);
+    if (!keepRoad) env.reset(rng, 0);
   }
 
+  let built = false;
   g.attract = (seed = 7) => {
-    resetWorld(seed);
+    // The first time the world is built; afterwards (back to the menu) the
+    // road keeps rolling from where it is — no jump back to the start.
+    resetWorld(seed, built);
+    built = true;
     g.mode = 'attract';
     g.speed = pcfg.attractSpeed;
   };
 
   g.startRun = (seed = (Math.random() * 2 ** 32) >>> 0) => {
-    // Keep the scenery travelling from where the start screen was.
-    const keepDist = g.mode === 'attract' ? g.dist : 0;
-    resetWorld(seed);
-    g.dist = g.prevDist = keepDist;
-    g.runStartDist = keepDist;
-    env.reset(rng, keepDist);
+    // The road and scenery carry on from the start screen (or the crash site):
+    // nothing is rebuilt, so nothing jumps or flickers when a run begins.
+    resetWorld(seed, built);
+    built = true;
+    g.prevDist = g.dist;
+    g.runStartDist = g.dist;
     g.mode = 'run';
     g.speed = speedAt(0);
     // Unique id for this run, used to record its score exactly once.

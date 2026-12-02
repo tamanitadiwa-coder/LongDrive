@@ -487,7 +487,7 @@ state.onChange((next, prev) => {
   if (next === STATES.READY && prev === STATES.PAUSED) audio.stopRun();
   if (next === STATES.GAME_OVER) hud.setSaveLine(storage.status.state === 'saved' && Date.now() - storage.status.lastSaved > 5000 ? '' : storage.status.state);
   if (next === STATES.READY) { refreshPlayer(); hud.setInstallButton(install.worthShowing); setTimeout(showMenuIfReady, 0); }
-  if (next === STATES.GAME_OVER) audio.gameOver({ newBest: !!(lastResult && lastResult.isNew && !lastResult.duplicate), newCar: !!(lastResult && lastResult.newCars && lastResult.newCars.length) });
+  if (next === STATES.GAME_OVER) audio.gameOver({ newBest: !!(lastResult && lastResult.isNew && !lastResult.duplicate), newCar: !!(lastResult && lastResult.newCars && lastResult.newCars.length), newPaint: !!(lastResult && lastResult.newPaints && lastResult.newPaints.length) });
   if (next === STATES.READY && prev === STATES.GAME_OVER) audio.menuMood();
   if (next === STATES.READY && game) game.attract(7);
   if (next === STATES.PLAYING && prev !== STATES.PAUSED) {

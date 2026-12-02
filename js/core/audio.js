@@ -38,14 +38,14 @@ const POLICY = {
   near: { max: 2, gap: 0.09, steal: true },
   lane: { max: 2, gap: 0.06, steal: true },
   energy: { max: 1, gap: 0.08, steal: true },
-  crashBody: { max: 1, gap: 0.6 }, crashMetal: { max: 1, gap: 0.6 }, crashPlate: { max: 1, gap: 0.6 }, crashGlass: { max: 1, gap: 0.6 },
+  crashCar: { max: 1, gap: 0.6 }, crashBody: { max: 1, gap: 0.6 }, crashMetal: { max: 1, gap: 0.6 }, crashPlate: { max: 1, gap: 0.6 }, crashGlass: { max: 1, gap: 0.6 },
   ghostOn: { max: 1, gap: 0.25 }, ghostRelease: { max: 1, gap: 0.25 },
   ghostOff: { max: 1, gap: 0.25 },
   ghostCharge: { max: 1, gap: 0.3, steal: true }, ghostFull: { max: 1, gap: 0.3, steal: true },
   uiNav: { max: 2, gap: 0.04, steal: true },
   uiSelect: { max: 2, gap: 0.05 }, uiBack: { max: 1, gap: 0.08 }, uiToggle: { max: 1, gap: 0.06 },
   uiStart: { max: 1, gap: 0.3 },
-  gameOver: { max: 1, gap: 1.0 }, unlock: { max: 1, gap: 1.0 }, record: { max: 1, gap: 1.0 },
+  engineStart: { max: 1, gap: 0.5, steal: true }, gameOver: { max: 1, gap: 1.0 }, unlock: { max: 1, gap: 1.0 }, record: { max: 1, gap: 1.0 },
 };
 const CHANNELS = ['music', 'engine', 'road', 'fx', 'ui'];
 
@@ -349,7 +349,7 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
       setTimeout(() => testLoops.splice(0), 3300);
       return true;
     }
-    if (kind === 'near') return play('near', { bus: 'test', vary: 0, gain: 0.9 }) || playDirect('near1');
+    if (kind === 'near') return play('near', { bus: 'test', vary: 0, gain: 0.9 }) || playDirect('near');
     if (kind === 'ghost') {
       const ok = play('ghostOn', { bus: 'test', vary: 0 }) || playDirect('ghostOn1');
       play('ghostRelease', { bus: 'test', vary: 0, gain: 0.7 });
@@ -487,10 +487,12 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
   /** A crash is several real impacts at once, each picked from its own set. */
   function crashLayers(busName) {
     const o = busName === 'test' ? { bus: 'test' } : {};
-    play('crashBody', { ...o, vary: 0.04, gain: 0.95 });
-    play('crashMetal', { ...o, vary: 0.05, gain: 0.85, pan: (Math.random() - 0.5) * 0.3 });
-    play('crashPlate', { ...o, vary: 0.05, gain: 0.6, delay: 0.035 });
-    play('crashGlass', { ...o, vary: 0.04, gain: 0.5, delay: 0.06, pan: (Math.random() - 0.5) * 0.5 });
+    // a real car crash recording carries it; the Kenney layers add variety on top
+    play('crashCar', { ...o, vary: 0.04, gain: 1 });
+    play('crashBody', { ...o, vary: 0.04, gain: 0.5 });
+    play('crashMetal', { ...o, vary: 0.05, gain: 0.55, pan: (Math.random() - 0.5) * 0.3 });
+    play('crashPlate', { ...o, vary: 0.05, gain: 0.35, delay: 0.035 });
+    play('crashGlass', { ...o, vary: 0.04, gain: 0.35, delay: 0.06, pan: (Math.random() - 0.5) * 0.5 });
   }
 
   // ---- loops (engine, wind, ghost hum)
@@ -541,7 +543,7 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
     const t = now();
     engGain.gain.cancelScheduledValues(t);
     engGain.gain.setValueAtTime(0, t);
-    engGain.gain.linearRampToValueAtTime(0.62, t + 0.35);
+    engGain.gain.linearRampToValueAtTime(0.62, t + 0.8); // under the start rev
   }
   function engineStop(fade = 0.25) {
     if (!eng.on) return;
@@ -554,7 +556,12 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
   /** Called every frame with the world speed (m/s); throttled to ~30 Hz. */
   let runActive = false;
   function engineUpdate(speed, ghostActive) {
-    if (!eng.on && runActive && a.ready && a.unlocked) engineStart(); // sound finished loading mid-run
+    if (!eng.on && runActive && a.ready && a.unlocked) {
+      // sound became available after the run began (first tap unlocks audio,
+      // or the files finished loading): start the engine with its rev
+      engineStart();
+      if (eng.on) play('engineStart', { vary: 0.02, gain: 0.75 });
+    }
     if (!eng.on || eng.winding) return;
     const t = now();
     if (t - eng.lastT < 0.033) return;
@@ -565,14 +572,18 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
     const load = Math.max(-1, Math.min(1, (speed - eng.smooth) / 3));
     eng.load = load;
     const u = Math.max(0, Math.min(1, (speed - SPEED_LO) / (SPEED_HI - SPEED_LO)));
-    const rate = 0.68 + 0.92 * u + 0.06 * Math.max(0, load);
+    // Real recordings: pitch moves less than the old synthetic loops did,
+    // or a cabin drone turns into a whine. The race-engine layer is already
+    // high, so it bends least.
+    const rate = 0.74 + 0.5 * u + 0.05 * Math.max(0, load);
+    const rateHigh = 0.8 + 0.34 * u + 0.05 * Math.max(0, load);
     eng.rate = rate;
     eng.u = u;
     const tc = 0.12;
     eng.low.src.playbackRate.setTargetAtTime(rate, t, tc);
-    eng.high.src.playbackRate.setTargetAtTime(rate, t, tc);
+    if (eng.high) eng.high.src.playbackRate.setTargetAtTime(rateHigh, t, tc);
     eng.low.g.gain.setTargetAtTime(0.62 * (1 - 0.45 * u) * (1 + 0.25 * Math.max(0, load)), t, tc);
-    eng.high.g.gain.setTargetAtTime((0.10 + 0.34 * u) * (1 + 0.5 * Math.max(0, load)) * (1 + 0.3 * Math.min(0, load)), t, tc);
+    if (eng.high) eng.high.g.gain.setTargetAtTime((0.10 + 0.34 * u) * (1 + 0.5 * Math.max(0, load)) * (1 + 0.3 * Math.min(0, load)), t, tc);
     if (eng.wind) {
       eng.wind.g.gain.setTargetAtTime(0.06 + 0.4 * u * u, t, 0.2);
       eng.wind.src.playbackRate.setTargetAtTime(0.85 + 0.35 * u, t, 0.2);
@@ -586,6 +597,7 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
     eng.winding = true;
     const t = now();
     for (const l of [eng.low, eng.high]) {
+      if (!l) continue;
       l.src.playbackRate.cancelScheduledValues(t);
       l.src.playbackRate.setValueAtTime(l.src.playbackRate.value, t);
       l.src.playbackRate.linearRampToValueAtTime(0.38, t + 0.9);
@@ -666,6 +678,8 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
       ghostStop(0.03);
       setPause(false, 0.05);
       engineStart();
+      // one real rev as the car pulls away; the loops fade in under it
+      if (eng.on) play('engineStart', { vary: 0.02, gain: 0.75 });
       music.setMood('drive');
     },
     engine: engineUpdate,
@@ -679,8 +693,9 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
     gameOver(extra = {}) {
       music.setMood('menu');
       play('gameOver', { vary: 0 });
-      if (extra.newCar) play('unlock', { vary: 0, delay: 0.7 });
-      else if (extra.newBest) play('record', { vary: 0, delay: 0.55 });
+      // one reward sting for a new car or a new best (never both at once)
+      if (extra.newCar || extra.newBest) play('record', { vary: 0, delay: extra.newCar ? 0.7 : 0.55 });
+      else if (extra.newPaint) play('unlock', { vary: 0, delay: 0.6 });
     },
     pause() { setPause(true); music.setMood('pause'); play('uiPause', { vary: 0 }); },
     resume() { setPause(false); music.setMood('drive'); play('uiResume', { vary: 0 }); },

@@ -1,12 +1,13 @@
 // LongDrive — debug overlay. DEVELOPERS ONLY — never part of the public game.
 //
-// When it turns on:
+// When it turns on (never on the published game):
 //   • local development (localhost / 127.0.0.1): ?debug=1
-//   • the published site: ?debug=<DEV_KEY> (below) in a normal browser tab.
-//     ?debug=1 does nothing there, so a shared or bookmarked link can't
-//     expose it, and it NEVER runs in the Home Screen app (iOS remembers the
-//     address a game was installed from — a debug link must not become a
-//     player's permanent app).
+//   • a development server on your own network (192.168.x.x, 10.x.x.x,
+//     172.16–31.x.x, *.local), e.g. an iPhone testing your PC over Wi-Fi:
+//     ?debug=<DEV_KEY> (below) in a normal browser tab.
+//   • The published site (GitHub Pages or any other public address) has NO
+//     way to turn it on: no link, key or setting can show it to a player.
+//     It also NEVER runs in a Home Screen app.
 // Add &hitbox=1 to outline collision boxes, &seed=N for a repeatable run.
 //
 // Shows live timing, screen, input, game and storage information so the
@@ -21,8 +22,11 @@ export function isDebugEnabled(loc = location, nav = navigator, mm = window.matc
   try {
     const v = new URLSearchParams(loc.search).get('debug');
     if (!v) return false;
-    const local = ['localhost', '127.0.0.1', '[::1]'].includes(loc.hostname);
+    const host = loc.hostname;
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(host);
     if (local) return v === '1' || v === DEV_KEY;
+    const lan = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || /\.local$/.test(host);
+    if (!lan) return false; // the public game: impossible to enable
     const standalone = nav.standalone === true || (mm && mm('(display-mode: standalone)').matches);
     return v === DEV_KEY && !standalone;
   } catch (_) {

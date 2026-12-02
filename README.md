@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** v0.6.0: earned paints, improved showroom, vibration, Ghost restart checks; v0.5.3: menu Play / Garage / Records / Settings, Back buttons on every screen; v0.5.2 stronger saves; v0.5.1 driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
+**Status:** v0.6.1: real car recordings for engine, road, start rev, near miss, pass-by, crash and reward (credits in `AUDIO_CREDITS.txt`); the road no longer resets or jumps on Play, menu or restart and never runs out; files that fail to load are retried, with a Try again card instead of a dead screen; the debug overlay cannot be turned on in the published game; v0.6.0: earned paints, improved showroom, vibration, Ghost restart checks; v0.5.3: menu Play / Garage / Records / Settings, Back buttons on every screen; v0.5.2 stronger saves; v0.5.1 driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 
@@ -99,6 +99,25 @@ A good run is roughly 2–4 km, so the final car is a long-term goal. **Balance:
 - **Gameplay sprites:** about 20 KB each.
 - **Offline:** everything is cached for offline play when the app is installed. Regenerate with `python tools/render-vehicles.py --garage`.
 
+## Final polish (v0.6.1)
+
+- **Sound:** the synthesised engine and wind placeholders are gone. The
+  engine is two real recordings (a cabin at cruise, a race engine flat out)
+  crossfaded and pitched with speed; the road bed is the cabin recording
+  with the engine filtered out; each run starts with a real rev. Near miss,
+  pass-by, crash and new-best sounds are real recordings too. Built by
+  `tools/build-pixabay-sfx.py` from the owner's Pixabay downloads (not kept
+  in the repo); everything is listed in `AUDIO_CREDITS.txt`.
+- **Map:** the world is built once. Play, Back to Menu and Restart carry
+  the road and scenery on from where they are (before, each rebuilt the
+  world with a new seed, so scenery and zones jumped). The zone schedule
+  extends itself, so very long sessions never run past its end.
+- **Loading:** every game file gets three attempts; a missing piece of
+  scenery is skipped; if the game still cannot start, players see a plain
+  message with **Try again** (technical detail folded under "Details").
+- **Debug:** impossible to enable on the published site; only on
+  localhost or a development server on your own network.
+
 ## Paints, showroom and vibration (v0.6.0)
 
 - **Paints are earned** by career distance (configurable in `js/config.js`
@@ -120,7 +139,7 @@ digits, `. _ -`; rules in `js/core/handle-rules.js`). Names are unique
 ignoring case and separators (`NightRider` = `night_rider`).
 
 - **Today (no registry deployed):** the name is kept on the device with the
-  progress, and the game says plainly that it is not reserved online yet.
+  progress ("Saved on this device").
 - **With the registry** (`backend/handles`, Cloudflare Worker + D1, free
   plan): names are reserved by the database's UNIQUE constraint; a name
   chosen offline is registered automatically when the game is next online.
@@ -199,10 +218,11 @@ Open <http://localhost:8000/?debug=1>.
 
 ## Debug mode (developers only)
 
-Never shown to players. On `localhost` use `?debug=1`. Anywhere else (the
-published site, a phone on your Wi-Fi) `?debug=1` is ignored; use
-`?debug=tamany-dev` in a normal browser tab. It never turns on in the Home
-Screen app. See `js/core/debug.js`.
+Never shown to players, and it cannot be turned on in the published game
+at all (no link or key works on GitHub Pages or any public address). On
+`localhost` use `?debug=1`. For a phone testing your PC over Wi-Fi
+(192.168.x.x and other private addresses) use `?debug=tamany-dev` in a normal
+browser tab. It never turns on in the Home Screen app. See `js/core/debug.js`.
 
 The overlay shows:
 

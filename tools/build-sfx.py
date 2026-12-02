@@ -14,10 +14,9 @@ Sources (see AUDIO_CREDITS.txt for creator, URL and licence):
 Usage:  python3 tools/build-sfx.py /path/to/cloned/packs
 (the folder holding the four clones, named as in the repo names above)
 
-The engine and wind loops are NOT built here: no real car-engine or wind
-recording with a verified commercial licence could be downloaded in this
-environment. The previous loops stay in place (marked "placeholder" in
-audio.json) until real recordings are supplied — see AUDIO_CREDITS.txt.
+The engine, road, start, near-miss, pass-by, car-crash and record sounds
+are real car recordings built by tools/build-pixabay-sfx.py; this script
+keeps them untouched.
 """
 import json
 import os
@@ -63,12 +62,9 @@ add('uiResume', 'iface', ['open_003.wav'], 'ui', -15)
 add('uiStart', 'iface', ['confirmation_001.wav'], 'ui', -13)
 add('uiSkip', 'ui', ['switch7.wav'], 'ui', -15)
 add('unlock', 'iface', ['maximize_005.wav'], 'ui', -12)
-add('record', 'iface', ['confirmation_004.wav'], 'ui', -12)
 add('gameOver', 'iface', ['minimize_005.wav'], 'ui', -13)
 
 # --- driving events (channel "fx": special effects)
-add('near', 'scifi', ['thruster_fire_000.ogg', 'thruster_fire_001.ogg', 'thruster_fire_002.ogg', 'thruster_fire_003.ogg'],
-    'fx', -11, ('window', 'peak', 0.62))
 add('crashBody', 'impact', [f'impact_punch_heavy_00{i}.ogg' for i in range(5)], 'fx', -9)
 add('crashMetal', 'impact', [f'impact_metal_heavy_00{i}.ogg' for i in range(5)], 'fx', -10)
 add('crashPlate', 'impact', [f'impact_plate_heavy_00{i}.ogg' for i in range(5)], 'fx', -12)
@@ -82,8 +78,6 @@ add('ghostCharge', 'iface', ['maximize_004.wav'], 'fx', -13)
 add('ghostFull', 'iface', ['confirmation_002.wav'], 'fx', -14)
 add('energy', 'iface', ['pluck_001.wav', 'pluck_002.wav'], 'fx', -15)
 # --- road (channel "road")
-add('pass', 'scifi', ['thruster_fire_004.ogg', 'thruster_fire_001.ogg', 'thruster_fire_003.ogg'], 'road', -13,
-    ('window', 'peak', 0.5))
 add('lane', 'impact', [f'impact_soft_medium_00{i}.ogg' for i in range(5)], 'road', -14)
 
 
@@ -162,11 +156,10 @@ def main():
     manifest_path = os.path.join(OUT, 'audio.json')
     old = json.load(open(manifest_path))['sounds'] if os.path.exists(manifest_path) else {}
     sounds = {}
-    # keep the placeholders that have no real replacement yet
-    for k in ('engineLow', 'engineHigh', 'wind'):
-        if k in old:
-            sounds[k] = {**{kk: vv for kk, vv in old[k].items() if kk != 'source'}, 'channel': 'engine' if k != 'wind' else 'road',
-                         'source': 'PLACEHOLDER: synthesised in an earlier stage (tools/gen-audio.py). Replace with a real recording — see AUDIO_CREDITS.txt'}
+    # the real car recordings (tools/build-pixabay-sfx.py) stay as they are
+    for k, m in old.items():
+        if 'Pixabay' in m.get('source', ''):
+            sounds[k] = m
     built = set()
     for name, (pack, fname, channel, target, edit, group) in SOUNDS.items():
         folder, title, repo, home = PACKS[pack]

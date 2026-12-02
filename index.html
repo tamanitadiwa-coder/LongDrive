@@ -25,42 +25,42 @@
        sw.js. Versioned addresses stop the browser mixing a new page with
        old cached code (GitHub Pages lets browsers reuse files for 10 min). -->
   <link rel="preload" href="assets/fonts/saira-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/main.css?v=0.6.0">
+  <link rel="stylesheet" href="css/main.css?v=0.6.1">
 
   <!-- Every game module is loaded through this map, so each release uses
        fresh addresses for all its code files. -->
   <script type="importmap">
   {
     "imports": {
-      "./js/main.js": "./js/main.js?v=0.6.0",
-      "./js/config.js": "./js/config.js?v=0.6.0",
-      "./js/core/loop.js": "./js/core/loop.js?v=0.6.0",
-      "./js/core/renderer.js": "./js/core/renderer.js?v=0.6.0",
-      "./js/core/state.js": "./js/core/state.js?v=0.6.0",
-      "./js/core/input.js": "./js/core/input.js?v=0.6.0",
-      "./js/core/storage.js": "./js/core/storage.js?v=0.6.0",
-      "./js/core/debug.js": "./js/core/debug.js?v=0.6.0",
-      "./js/core/gamepad.js": "./js/core/gamepad.js?v=0.6.0",
-      "./js/core/audio.js": "./js/core/audio.js?v=0.6.0",
-      "./js/core/music.js": "./js/core/music.js?v=0.6.0",
-      "./js/core/handle-rules.js": "./js/core/handle-rules.js?v=0.6.0",
-      "./js/core/identity.js": "./js/core/identity.js?v=0.6.0",
-      "./js/core/haptics.js": "./js/core/haptics.js?v=0.6.0",
-      "./js/game/rng.js": "./js/game/rng.js?v=0.6.0",
-      "./js/game/view.js": "./js/game/view.js?v=0.6.0",
-      "./js/game/assets.js": "./js/game/assets.js?v=0.6.0",
-      "./js/game/road.js": "./js/game/road.js?v=0.6.0",
-      "./js/game/environment.js": "./js/game/environment.js?v=0.6.0",
-      "./js/game/fairness.js": "./js/game/fairness.js?v=0.6.0",
-      "./js/game/traffic.js": "./js/game/traffic.js?v=0.6.0",
-      "./js/game/player.js": "./js/game/player.js?v=0.6.0",
-      "./js/game/scoring.js": "./js/game/scoring.js?v=0.6.0",
-      "./js/game/progression.js": "./js/game/progression.js?v=0.6.0",
-      "./js/game/game.js": "./js/game/game.js?v=0.6.0",
-      "./js/ui/hud.js": "./js/ui/hud.js?v=0.6.0",
-      "./js/ui/garage.js": "./js/ui/garage.js?v=0.6.0",
-      "./js/ui/welcome.js": "./js/ui/welcome.js?v=0.6.0",
-      "./js/ui/install.js": "./js/ui/install.js?v=0.6.0"
+      "./js/main.js": "./js/main.js?v=0.6.1",
+      "./js/config.js": "./js/config.js?v=0.6.1",
+      "./js/core/loop.js": "./js/core/loop.js?v=0.6.1",
+      "./js/core/renderer.js": "./js/core/renderer.js?v=0.6.1",
+      "./js/core/state.js": "./js/core/state.js?v=0.6.1",
+      "./js/core/input.js": "./js/core/input.js?v=0.6.1",
+      "./js/core/storage.js": "./js/core/storage.js?v=0.6.1",
+      "./js/core/debug.js": "./js/core/debug.js?v=0.6.1",
+      "./js/core/gamepad.js": "./js/core/gamepad.js?v=0.6.1",
+      "./js/core/audio.js": "./js/core/audio.js?v=0.6.1",
+      "./js/core/music.js": "./js/core/music.js?v=0.6.1",
+      "./js/core/handle-rules.js": "./js/core/handle-rules.js?v=0.6.1",
+      "./js/core/identity.js": "./js/core/identity.js?v=0.6.1",
+      "./js/core/haptics.js": "./js/core/haptics.js?v=0.6.1",
+      "./js/game/rng.js": "./js/game/rng.js?v=0.6.1",
+      "./js/game/view.js": "./js/game/view.js?v=0.6.1",
+      "./js/game/assets.js": "./js/game/assets.js?v=0.6.1",
+      "./js/game/road.js": "./js/game/road.js?v=0.6.1",
+      "./js/game/environment.js": "./js/game/environment.js?v=0.6.1",
+      "./js/game/fairness.js": "./js/game/fairness.js?v=0.6.1",
+      "./js/game/traffic.js": "./js/game/traffic.js?v=0.6.1",
+      "./js/game/player.js": "./js/game/player.js?v=0.6.1",
+      "./js/game/scoring.js": "./js/game/scoring.js?v=0.6.1",
+      "./js/game/progression.js": "./js/game/progression.js?v=0.6.1",
+      "./js/game/game.js": "./js/game/game.js?v=0.6.1",
+      "./js/ui/hud.js": "./js/ui/hud.js?v=0.6.1",
+      "./js/ui/garage.js": "./js/ui/garage.js?v=0.6.1",
+      "./js/ui/welcome.js": "./js/ui/welcome.js?v=0.6.1",
+      "./js/ui/install.js": "./js/ui/install.js?v=0.6.1"
     }
   }
   </script>
@@ -68,10 +68,10 @@
   <!-- Opening: the TAMANY.TECH sequence plays on EVERY launch (fresh tab,
        reopened browser, Home Screen app). It never reads storage, so saved
        progress can't skip it. Only automated tests may skip it, through a
-       window flag they inject before load (or ?debug=1&splash=0 by hand). -->
+       window flag they inject before load (or ?debug=1&splash=0 on localhost). -->
   <script>
     if (window.__LONGDRIVE_TEST_NO_SPLASH__ === true ||
-        (/[?&]debug=1\b/.test(location.search) && /[?&]splash=0\b/.test(location.search))) {
+        (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /[?&]debug=1\b/.test(location.search) && /[?&]splash=0\b/.test(location.search))) {
       document.documentElement.classList.add('splash-quick');
     }
   </script>
@@ -81,19 +81,42 @@
        screen — the only way to see errors on an iPhone without a Mac. -->
   <script>
     (function () {
-      var box = null;
+      var box = null, log = null;
+      // Players see a plain message and a "Try again" button; the technical
+      // reason stays folded away under "Details" for bug reports.
       function show(msg) {
         if (!box) {
-          box = document.createElement('pre');
+          box = document.createElement('div');
           box.id = 'boot-error';
+          box.setAttribute('role', 'alert');
           box.style.cssText =
-            'position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);' +
-            'z-index:200;margin:0;padding:10px 12px;font:12px/1.45 ui-monospace,Menlo,monospace;' +
-            'color:#ff6b5a;background:#0d0d0e;border:1px solid #3a1f1b;border-radius:6px;' +
-            'white-space:pre-wrap;word-break:break-word;';
+            'position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);' +
+            'z-index:200;padding:16px;font:14px/1.45 -apple-system,system-ui,sans-serif;color:#dfe6ee;' +
+            'background:#0b0f17;border:1px solid #1e2a3a;border-radius:12px;max-width:440px;margin:0 auto;';
+          var h = document.createElement('p');
+          h.style.cssText = 'margin:0 0 4px;font-weight:700;color:#fff;';
+          h.textContent = 'LongDrive could not start';
+          var t = document.createElement('p');
+          t.style.cssText = 'margin:0 0 12px;color:#9aa7b6;';
+          t.textContent = 'Check your connection and try again. Your progress is safe.';
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.id = 'boot-retry';
+          b.textContent = 'Try again';
+          b.style.cssText = 'appearance:none;border:0;border-radius:8px;padding:10px 18px;font:700 14px system-ui,sans-serif;' +
+            'background:#6fe3ff;color:#04121a;cursor:pointer;';
+          b.onclick = function () { location.reload(); };
+          var d = document.createElement('details');
+          d.style.cssText = 'margin-top:12px;color:#6b7686;font-size:12px;';
+          var sm = document.createElement('summary');
+          sm.textContent = 'Details';
+          log = document.createElement('pre');
+          log.style.cssText = 'margin:6px 0 0;white-space:pre-wrap;word-break:break-word;font:11px/1.4 ui-monospace,Menlo,monospace;';
+          d.appendChild(sm); d.appendChild(log);
+          box.appendChild(h); box.appendChild(t); box.appendChild(b); box.appendChild(d);
           (document.body || document.documentElement).appendChild(box);
         }
-        box.textContent += (box.textContent ? '\n' : 'LongDrive error\n') + msg;
+        log.textContent += (log.textContent ? '\n' : '') + msg;
       }
       window.addEventListener('error', function (e) {
         var t = e.target;
@@ -143,7 +166,7 @@
   <!-- Loader: starts the game and reports exactly why if it cannot. -->
   <script>
     (function () {
-      var expected = '0.6.0';
+      var expected = '0.6.1';
       var show = window.__LONGDRIVE_SHOW__;
       var timer = setTimeout(function () {
         if (!window.__LONGDRIVE_BOOTED__) show('The game is taking too long to start. Check your connection and reload.');

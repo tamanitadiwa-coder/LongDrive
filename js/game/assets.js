@@ -27,10 +27,25 @@ function loadImage(svgText) {
   });
 }
 
-async function fetchText(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to load ${url} (${res.status})`);
-  return res.text();
+// A flaky mobile connection should not end the game before it starts:
+// every file gets a few attempts with a short pause between them.
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function withRetry(task, tries = 3, pauseMs = 400) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try { return await task(i); } catch (err) { last = err; if (i < tries - 1) await wait(pauseMs * (i + 1)); }
+  }
+  throw last;
+}
+
+function fetchText(url) {
+  return withRetry(async (i) => {
+    // a retry bypasses the HTTP cache in case a broken response was stored
+    let res;
+    try { res = await fetch(url, i ? { cache: 'reload' } : undefined); } catch (_) { throw new Error(`Could not load ${url} (no connection)`); }
+    if (!res.ok) throw new Error(`Failed to load ${url} (${res.status})`);
+    return res.text();
+  });
 }
 
 function viewBoxSize(svgText) {
@@ -75,12 +90,12 @@ function tintSprite(atlas, m, W, H, hex, tint, tg) {
 }
 
 function loadBitmap(url) {
-  return new Promise((resolve, reject) => {
+  return withRetry((i) => new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`Could not load ${url}`));
-    img.src = url;
-  });
+    img.src = i ? `${url}${url.includes('?') ? '&' : '?'}r=${i}` : url;
+  }));
 }
 
 // Silhouette of an image at low resolution → soft shadow for palms/trees.
@@ -113,7 +128,9 @@ export async function loadAssets({ version, pxPerMetre }) {
     Promise.all(vehicleTypes.map((t) => loadBitmap(`assets/vehicles/${t}.webp${q}`))),
     Promise.all(vehicleTypes.map((t) => loadBitmap(`assets/vehicles/${t}-shadow.webp${q}`))),
   ]);
-  const sceneryTexts = await Promise.all(SCENERY.map((t) => fetchText(`assets/scenery/${t}.svg${q}`)));
+  // Scenery is decoration: a file that still fails after retries is left
+  // out (the roadside just has fewer kinds of plant) instead of stopping the game.
+  const sceneryTexts = await Promise.all(SCENERY.map((t) => fetchText(`assets/scenery/${t}.svg${q}`).catch(() => null)));
 
   const jobs = [];
   const vehicles = {};
@@ -146,13 +163,14 @@ export async function loadAssets({ version, pxPerMetre }) {
 
   const scenery = {};
   SCENERY.forEach((name, i) => {
+    if (!sceneryTexts[i]) return;
     jobs.push(
       loadImage(sceneryTexts[i]).then((img) => {
         const size = name.startsWith('palm') || name.startsWith('tree') ? 256 : 160;
         const c = canvas(size, size);
         c.getContext('2d').drawImage(img, 0, 0, size, size);
         scenery[name] = { img: c, shadow: makeSilhouette(img, 40) };
-      })
+      }).catch(() => {})
     );
   });
 

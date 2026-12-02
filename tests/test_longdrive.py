@@ -4,7 +4,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE   # same sub-path as GitHub Pages
-VER = '0.6.0'
+VER = '0.6.1'
 CACHE = f'longdrive-v{VER}'
 results = []
 
@@ -260,7 +260,7 @@ async def main():
         scope = await ev('navigator.serviceWorker.getRegistration().then(r=>r.scope)')
         check('sw: scope is /LongDrive/', scope.endswith('/LongDrive/'), scope)
         cached = await ev(f"caches.open('{CACHE}').then(c=>c.keys()).then(k=>k.length)")
-        check('sw: all 142 core files cached (code, art, sound, garage, fonts)', cached == 142, str(cached))
+        check('sw: all 139 core files cached (code, art, sound, garage, fonts)', cached == 139, str(cached))
         await ctx.set_offline(True)
         await page.goto(BASE + '?sw=1&debug=1'); await page.wait_for_timeout(1800)
         check('offline: game loads, art decodes, start screen ready', await ev("!!window.LongDrive && LongDrive.state.current === 'ready' && !!LongDrive.game") and not errors, '; '.join(errors))

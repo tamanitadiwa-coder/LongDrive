@@ -472,6 +472,32 @@ function encounter(g, c, maxSec = 12) {
   check('run distance counts only the run itself (start-screen drift excluded)', drift > 100 && res && res.distance > 280 && res.distance < 400 && res.distance <= res.score, `drift ${drift.toFixed(0)} m, run ${res && res.distance} m, score ${res && res.score}`);
 }
 
+// ---------- Map continuity (final polish): Play / menu / restart never rebuild or jump the road ----------
+{
+  const m = newGame();
+  m.attract(7);
+  check('map: the first start screen builds the road from 0 m', m.dist === 0 && m.env.objectCount > 0, `dist ${m.dist}, objects ${m.env.objectCount}`);
+  for (let i = 0; i < 300; i++) m.update(1 / 60, null);
+  const d0 = m.dist, o0 = m.env.objectCount, z0 = m.env.zoneAt(d0);
+  m.startRun(99);
+  check('map: pressing Play keeps the road where it is (same distance, same scenery, same zone)',
+    m.dist === d0 && m.prevDist === d0 && m.runStartDist === d0 && m.env.objectCount === o0 && m.env.zoneAt(m.dist) === z0, `${d0.toFixed(1)} → ${m.dist.toFixed(1)}, objects ${o0} → ${m.env.objectCount}`);
+  for (let i = 0; i < 600; i++) m.update(1 / 60, { take: () => null });
+  const d1 = m.dist;
+  m.attract(7); // back to the menu (pause → Back to Menu, or after game over)
+  check('map: returning to the menu keeps the road rolling from the same place', m.dist === d1 && m.env.objectCount > 0 && m.mode === 'attract', `${d1.toFixed(1)} → ${m.dist.toFixed(1)}`);
+  m.startRun(5); // restart
+  check('map: a restart keeps the road too, and the run counts from there', m.dist === d1 && m.runStartDist === d1, `${m.runStartDist}`);
+  let bad = 0;
+  for (let i = 0; i < 1200; i++) { m.update(1 / 60, { take: () => null }); if (!Number.isFinite(m.dist) || !Number.isFinite(m.speed)) bad++; }
+  check('map: distance and speed stay finite while driving', bad === 0);
+  // the zone schedule used to end at ~400 km; a long session must not run off the end
+  let undef = 0, prev = null, changes = 0;
+  for (let z = 0; z <= 2_000_000; z += 250) { const n = m.env.zoneAt(z); if (!n) undef++; if (n !== prev) changes++; prev = n; }
+  check('map: the route never runs out (zones keep changing all the way to 2000 km)', undef === 0 && changes > 1500, `${changes} zone changes, ${undef} missing`);
+  check('map: looking back after a long drive still finds the right zone', !!m.env.zoneAt(0) && !!m.env.zoneAt(1_999_000));
+}
+
 const failed = results.filter((r) => !r).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

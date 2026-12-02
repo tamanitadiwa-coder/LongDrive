@@ -73,9 +73,25 @@ export function createEnvironment(view, assets, cfg) {
     }
   }
 
+  // The route never runs out: when the player (or the start screen, left
+  // running for hours) nears the end of the schedule, more zones are added.
+  function extendSchedule(count) {
+    const last = zones[zones.length - 1];
+    let name = last.name;
+    let z = last.start + (name === 'bridge' ? rng.range(420, 700) : rng.range(700, 1300));
+    for (let i = 0; i < count; i++) {
+      let next;
+      do { next = ORDER[Math.floor(rng.next() * ORDER.length)]; } while (next === name);
+      name = next;
+      zones.push({ start: z, name });
+      z += name === 'bridge' ? rng.range(420, 700) : rng.range(700, 1300);
+    }
+  }
+
   let zi = 0; // cached zone index for fast lookups
   function zoneIndexAt(z) {
     if (zi >= zones.length) zi = zones.length - 1;
+    if (zones.length - zi < 8 && z > zones[zones.length - 8].start) extendSchedule(100);
     while (zi > 0 && zones[zi].start > z) zi--;
     while (zi < zones.length - 1 && zones[zi + 1].start <= z) zi++;
     return zi;
@@ -295,7 +311,7 @@ export function createEnvironment(view, assets, cfg) {
     ctx.globalAlpha = 0.3;
     for (let i = objects.length - 1; i >= 0; i--) {
       const o = objects[i];
-      if (!o.shadow) continue;
+      if (!o.shadow || !assets.scenery[o.sprite]) continue; // missing art: skip, never crash
       const d = o.z - dist - 2.2;
       if (d < view.dBottom - 8 || d > view.dTop + 8) continue;
       const lat = o.lat + 2.6;
@@ -388,6 +404,8 @@ export function createEnvironment(view, assets, cfg) {
   function renderObjects(ctx, dist) {
     for (let i = objects.length - 1; i >= 0; i--) {
       const o = objects[i];
+      const art = assets.scenery[o.sprite];
+      if (!art) continue;
       const d = o.z - dist;
       if (d < view.dBottom - 8 || d > view.dTop + 8) continue;
       const p = view.K / (view.K + d);
@@ -399,7 +417,7 @@ export function createEnvironment(view, assets, cfg) {
       ctx.translate(x, y);
       ctx.scale(1, fy);
       ctx.rotate(o.rot);
-      ctx.drawImage(assets.scenery[o.sprite].img, -sz / 2, -sz / 2, sz, sz);
+      ctx.drawImage(art.img, -sz / 2, -sz / 2, sz, sz);
       ctx.restore();
     }
   }

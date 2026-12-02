@@ -78,7 +78,7 @@ async def main():
             check('relaunch: not asked again; same identity', not await on() and (await ev('LongDrive.storage.data.player'))['id'] == pl['id'])
             await page.click('#menu-settings'); await page.wait_for_timeout(200)
             check('Settings shows the name and how it is held', await ev("document.getElementById('pl-name').textContent") == 'Night_Rider'
-                  and 'online names aren’t live yet' in await ev("document.getElementById('pl-status').textContent"))
+                  and 'Saved on this device' == await ev("document.getElementById('pl-status').textContent"))
             await page.click('#pl-change'); await page.wait_for_timeout(300)
             check('Change name opens the name screen with Cancel', await on() and await ev("document.getElementById('wel-cancel').offsetParent !== null"))
             await page.fill('#wel-input', 'Ghost_9'); await page.click('#wel-confirm'); await page.wait_for_timeout(400)

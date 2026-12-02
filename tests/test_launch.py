@@ -33,15 +33,17 @@ async def main():
         dbg = await ev("""import('./js/core/debug.js').then(({ isDebugEnabled: f }) => {
           const L = (search, hostname) => ({ search, hostname }), N = (s) => ({ standalone: s }), M = (m) => () => ({ matches: m });
           return [
-            f(L('?debug=1', 'tamanitadiwa-coder.github.io'), N(false), M(false)),       // public link: off
-            f(L('?debug=tamany-dev', 'tamanitadiwa-coder.github.io'), N(false), M(false)), // developer key in a tab: on
-            f(L('?debug=tamany-dev', 'tamanitadiwa-coder.github.io'), N(true), M(false)),  // Home Screen app: never
-            f(L('?debug=tamany-dev', 'tamanitadiwa-coder.github.io'), N(false), M(true)),  // installed (display-mode): never
+            f(L('?debug=1', 'tamanitadiwa-coder.github.io'), N(false), M(false)),          // public link: off
+            f(L('?debug=tamany-dev', 'tamanitadiwa-coder.github.io'), N(false), M(false)), // even the developer key: off on the published game
+            f(L('?debug=tamany-dev', 'example.com'), N(false), M(false)),                  // any other public address: off
+            f(L('?debug=tamany-dev', '192.168.1.20'), N(false), M(false)),                 // phone testing a PC over Wi-Fi: key in a tab → on
+            f(L('?debug=tamany-dev', '192.168.1.20'), N(true), M(false)),                  // Home Screen app: never
+            f(L('?debug=tamany-dev', '192.168.1.20'), N(false), M(true)),                  // installed (display-mode): never
             f(L('', 'tamanitadiwa-coder.github.io'), N(false), M(false)),
-            f(L('?debug=1', 'localhost'), N(false), M(false)),                            // local development: on
-            f(L('?debug=1', '192.168.1.20'), N(false), M(false)),                         // phone on Wi-Fi: needs the key
+            f(L('?debug=1', 'localhost'), N(false), M(false)),                             // local development: on
+            f(L('?debug=1', '192.168.1.20'), N(false), M(false)),                          // Wi-Fi without the key: off
           ]; })""")
-        check('debug rules: published ?debug=1 off · developer key on · never in the Home Screen app · localhost on', dbg == [False, True, False, False, False, True, False], str(dbg))
+        check('debug rules: impossible on the published game (any link) · Wi-Fi dev server needs the key, never in the app · localhost on', dbg == [False, False, False, True, False, False, False, True, False], str(dbg))
         await ctx.close()
 
         # ================= Save LongDrive =================

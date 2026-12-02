@@ -200,7 +200,7 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
       if (!p.handle) return '';
       if (p.status === 'verified') return 'Reserved for you online';
       if (p.status === 'pending') return 'On this device · checked online when you’re connected';
-      return 'On this device · online names aren’t live yet';
+      return 'Saved on this device';
     },
   };
   return api_;

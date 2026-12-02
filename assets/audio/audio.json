@@ -1,29 +1,33 @@
 {
- "_": "LongDrive sound manifest. Built by tools/build-sfx.py from CC0 recordings; credits in AUDIO_CREDITS.txt. \"group\" = variations picked at random.",
+ "_": "LongDrive sound manifest. Built by tools/build-sfx.py (Kenney, CC0) and tools/build-pixabay-sfx.py (real car recordings, Pixabay licence); credits in AUDIO_CREDITS.txt. \"group\" = variations picked at random.",
  "sounds": {
   "engineLow": {
    "file": "engine-low.mp3",
-   "sec": 2.7,
-   "loopStart": 0.35,
-   "loopEnd": 2.35,
+   "sec": 4.2,
    "channel": "engine",
-   "source": "PLACEHOLDER: synthesised in an earlier stage (tools/gen-audio.py). Replace with a real recording \u2014 see AUDIO_CREDITS.txt"
+   "source": "jadeallencook \u00b7 \"Interior Car on Highway with High RPM Engine and Road Noise\" (Pixabay 339224) \u00b7 Pixabay Content License (pixabay.com/service/license-summary) \u00b7 https://pixabay.com/sound-effects/interior-car-on-highway-with-high-rpm-engine-and-road-noise-339224/",
+   "edit": "loop",
+   "loopStart": 0.35,
+   "loopEnd": 3.85
   },
   "engineHigh": {
    "file": "engine-high.mp3",
-   "sec": 2.7,
-   "loopStart": 0.35,
-   "loopEnd": 2.35,
+   "sec": 3.7,
    "channel": "engine",
-   "source": "PLACEHOLDER: synthesised in an earlier stage (tools/gen-audio.py). Replace with a real recording \u2014 see AUDIO_CREDITS.txt"
+   "source": "u_8ghm3vrcsw \u00b7 \"NASCAR driving at fast speed\" (Pixabay 349362) \u00b7 Pixabay Content License (pixabay.com/service/license-summary) \u00b7 https://pixabay.com/sound-effects/nascar-driving-at-fast-speed-349362/",
+   "edit": "loop",
+   "loopStart": 0.35,
+   "loopEnd": 3.35
   },
   "wind": {
    "file": "wind.mp3",
    "sec": 4.7,
-   "loopStart": 0.35,
-   "loopEnd": 4.35,
    "channel": "road",
-   "source": "PLACEHOLDER: synthesised in an earlier stage (tools/gen-audio.py). Replace with a real recording \u2014 see AUDIO_CREDITS.txt"
+   "source": "jadeallencook \u00b7 \"Interior Car on Highway with High RPM Engine and Road Noise\" (Pixabay 339224) \u00b7 Pixabay Content License (pixabay.com/service/license-summary) \u00b7 https://pixabay.com/sound-effects/interior-car-on-highway-with-high-rpm-engine-and-road-noise-339224/",
+   "edit": "loop",
+   "filter": "high-pass",
+   "loopStart": 0.35,
+   "loopEnd": 4.35
   },
   "uiNav1": {
    "file": "ui-nav1.mp3",
@@ -153,10 +157,9 @@
   },
   "record": {
    "file": "record.mp3",
-   "sec": 0.496,
+   "sec": 1.421,
    "channel": "ui",
-   "group": "record",
-   "source": "Kenney \u2014 Interface Sounds 1.0 \u00b7 confirmation_004.wav \u00b7 CC0 1.0 \u00b7 https://github.com/Calinou/kenney-interface-sounds (original: https://kenney.nl/assets/interface-sounds)"
+   "source": "universfield \u00b7 \"Level Complete\" (Pixabay 143022) \u00b7 Pixabay Content License (pixabay.com/service/license-summary) \u00b7 https://pixabay.com/sound-effects/level-complete-143022/"
   },
   "gameOver": {
    "file": "game-over.mp3",
@@ -164,38 +167,6 @@
    "channel": "ui",
    "group": "gameOver",
    "source": "Kenney \u2014 Interface Sounds 1.0 \u00b7 minimize_005.wav \u00b7 CC0 1.0 \u00b7 https://github.com/Calinou/kenney-interface-sounds (original: https://kenney.nl/assets/interface-sounds)"
-  },
-  "near1": {
-   "file": "near1.mp3",
-   "sec": 0.62,
-   "channel": "fx",
-   "group": "near",
-   "source": "Kenney \u2014 Sci-Fi Sounds \u00b7 thruster_fire_000.ogg \u00b7 CC0 1.0 \u00b7 https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot (original: https://kenney.nl/assets/sci-fi-sounds)",
-   "edit": "window"
-  },
-  "near2": {
-   "file": "near2.mp3",
-   "sec": 0.62,
-   "channel": "fx",
-   "group": "near",
-   "source": "Kenney \u2014 Sci-Fi Sounds \u00b7 thruster_fire_001.ogg \u00b7 CC0 1.0 \u00b7 https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot (original: https://kenney.nl/assets/sci-fi-sounds)",
-   "edit": "window"
-  },
-  "near3": {
-   "file": "near3.mp3",
-   "sec": 0.62,
-   "channel": "fx",
-   "group": "near",
-   "source": "Kenney \u2014 Sci-Fi Sounds \u00b7 thruster_fire_002.ogg \u00b7 CC0 1.0 \u00b7 https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot (original: https://kenney.nl/assets/sci-fi-sounds)",
-   "edit": "window"
-  },
-  "near4": {
-   "file": "near4.mp3",
-   "sec": 0.62,
-   "channel": "fx",
-   "group": "near",
-   "source": "Kenney \u2014 Sci-Fi Sounds \u00b7 thruster_fire_003.ogg \u00b7 CC0 1.0 \u00b7 https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot (original: https://kenney.nl/assets/sci-fi-sounds)",
-   "edit": "window"
   },
   "crashBody1": {
    "file": "crash-body1.mp3",
@@ -419,30 +390,6 @@
    "group": "energy",
    "source": "Kenney \u2014 Interface Sounds 1.0 \u00b7 pluck_002.wav \u00b7 CC0 1.0 \u00b7 https://github.com/Calinou/kenney-interface-sounds (original: https://kenney.nl/assets/interface-sounds)"
   },
-  "pass1": {
-   "file": "pass1.mp3",
-   "sec": 0.5,
-   "channel": "road",
-   "group": "pass",
-   "source": "Kenney \u2014 Sci-Fi Sounds \u00b7 thruster_fire_004.ogg \u00b7 CC0 1.0 \u00b7 https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot (original: https://kenney.nl/assets/sci-fi-sounds)",
-   "edit": "window"
-  },
-  "pass2": {
-   "file": "pass2.mp3",
-   "sec": 0.5,
-   "channel": "road",
-   "group": "pass",
-   "source": "Kenney \u2014 Sci-Fi Sounds \u00b7 thruster_fire_001.ogg \u00b7 CC0 1.0 \u00b7 https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot (original: https://kenney.nl/assets/sci-fi-sounds)",
-   "edit": "window"
-  },
-  "pass3": {
-   "file": "pass3.mp3",
-   "sec": 0.5,
-   "channel": "road",
-   "group": "pass",
-   "source": "Kenney \u2014 Sci-Fi Sounds \u00b7 thruster_fire_003.ogg \u00b7 CC0 1.0 \u00b7 https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot (original: https://kenney.nl/assets/sci-fi-sounds)",
-   "edit": "window"
-  },
   "lane1": {
    "file": "lane1.mp3",
    "sec": 0.115,
@@ -477,6 +424,32 @@
    "channel": "road",
    "group": "lane",
    "source": "Kenney \u2014 Impact Sounds \u00b7 impact_soft_medium_004.ogg \u00b7 CC0 1.0 \u00b7 https://github.com/Boyquotes/kenney-impact-sounds-for-godot (original: https://kenney.nl/assets/impact-sounds)"
+  },
+  "engineStart": {
+   "file": "engine-start.mp3",
+   "sec": 2.6,
+   "channel": "engine",
+   "source": "dragon-studio \u00b7 \"Car Engine Roaring\" (Pixabay 376881) \u00b7 Pixabay Content License (pixabay.com/service/license-summary) \u00b7 https://pixabay.com/sound-effects/car-engine-roaring-376881/",
+   "edit": "head"
+  },
+  "near": {
+   "file": "near.mp3",
+   "sec": 0.735,
+   "channel": "fx",
+   "source": "universfield \u00b7 \"Swoosh 028\" (Pixabay 487856) \u00b7 Pixabay Content License (pixabay.com/service/license-summary) \u00b7 https://pixabay.com/sound-effects/swoosh-028-487856/"
+  },
+  "pass": {
+   "file": "pass.mp3",
+   "sec": 0.9,
+   "channel": "road",
+   "source": "flutie8211 \u00b7 \"Muscle car driving left to right\" (Pixabay 559148) \u00b7 Pixabay Content License (pixabay.com/service/license-summary) \u00b7 https://pixabay.com/sound-effects/muscle-car-driving-left-to-right-559148/",
+   "edit": "window"
+  },
+  "crashCar": {
+   "file": "crash-car.mp3",
+   "sec": 1.492,
+   "channel": "fx",
+   "source": "u_mgq59j5ayf \u00b7 \"Sound effect car crash\" (Pixabay 394903) \u00b7 Pixabay Content License (pixabay.com/service/license-summary) \u00b7 https://pixabay.com/sound-effects/sound-effect-car-crash-394903/"
   }
  }
 }

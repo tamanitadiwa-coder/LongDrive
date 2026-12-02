@@ -5,7 +5,7 @@ fail=0
 node tests/sim_test.mjs > tests/out/sim_test.log 2>&1 || fail=1; grep -E '^FAIL|passed' tests/out/sim_test.log; [ "$(grep -c '^FAIL' tests/out/sim_test.log)" = 0 ] || fail=1
 node tests/storage_test.mjs > tests/out/storage_test.log 2>&1 || fail=1; grep -E '^FAIL|passed' tests/out/storage_test.log
 node tests/backend_test.mjs > tests/out/backend_test.log 2>&1 || fail=1; grep -E '^FAIL|passed' tests/out/backend_test.log
-for t in test_longdrive test_ghost test_gamepad test_vehicles test_audio test_soundtrack test_garage test_integration test_opening test_identity test_saves test_launch test_stage4; do
+for t in test_longdrive test_ghost test_gamepad test_vehicles test_audio test_soundtrack test_garage test_integration test_opening test_identity test_saves test_launch test_stage4 test_polish; do
   echo "== $t"
   python3 tests/$t.py > "tests/out/$t.log" 2>&1 || fail=1
   grep -E "^FAIL|passed|^PASS every|Traceback" "tests/out/$t.log"

@@ -8,7 +8,7 @@
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'longdrive-v0.6.0';
+const CACHE_VERSION = 'longdrive-v0.6.1';
 // Songs live in their own cache so a game release doesn't re-download ~10 MB
 // of music. Bump MUSIC_CACHE only when a song file changes.
 const MUSIC_CACHE = 'longdrive-music-m1';
@@ -119,13 +119,10 @@ const CORE_FILES = [
   './assets/audio/lane3.mp3',
   './assets/audio/lane4.mp3',
   './assets/audio/lane5.mp3',
-  './assets/audio/near1.mp3',
-  './assets/audio/near2.mp3',
-  './assets/audio/near3.mp3',
-  './assets/audio/near4.mp3',
-  './assets/audio/pass1.mp3',
-  './assets/audio/pass2.mp3',
-  './assets/audio/pass3.mp3',
+  './assets/audio/near.mp3',
+  './assets/audio/pass.mp3',
+  './assets/audio/crash-car.mp3',
+  './assets/audio/engine-start.mp3',
   './assets/audio/record.mp3',
   './assets/audio/ui-back1.mp3',
   './assets/audio/ui-back2.mp3',
