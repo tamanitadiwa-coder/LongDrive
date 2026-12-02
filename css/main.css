@@ -1582,3 +1582,39 @@ html.dev .dev-only:not(.snd-tests) { display: block !important; }
 }
 .gar-paint-next { margin: -2px 0 0; font-size: 9px; letter-spacing: 0.2em; color: rgba(111, 227, 255, 0.8); }
 .set-haptics { width: min(300px, 86vw); min-width: 0; }
+
+/* ---------- Steering touch feedback (touch-fx.js) ----------
+   Shown where the phone cannot vibrate (iPhone). Compositor-only. */
+.touch-fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.touch-fx i { position: absolute; left: 0; top: 0; opacity: 0; transform: translate(-50%, -50%); will-change: transform, opacity; }
+.tfx-ring {
+  width: 62px; height: 62px; border-radius: 50%;
+  border: 2px solid rgba(111, 227, 255, .85);
+  background: radial-gradient(circle, rgba(111, 227, 255, .22) 0%, rgba(111, 227, 255, .06) 55%, transparent 72%);
+  box-shadow: 0 0 18px rgba(111, 227, 255, .35);
+}
+.tfx-streak { display: flex; gap: 2px; }
+.tfx-streak b {
+  width: 14px; height: 14px; border-top: 3px solid #6fe3ff; border-right: 3px solid #6fe3ff;
+  transform: rotate(45deg); border-radius: 2px; filter: drop-shadow(0 0 6px rgba(111, 227, 255, .7));
+}
+.tfx-streak b + b { opacity: .55; }
+
+/* ---------- Settings: YOUR PROGRESS IS SAVED ---------- */
+.save-card {
+  pointer-events: auto; margin: 18px 0 6px; padding: 14px 16px 16px; border-radius: 14px; text-align: left;
+  background: linear-gradient(160deg, rgba(17, 30, 52, .92), rgba(8, 12, 20, .92));
+  border: 1px solid rgba(111, 227, 255, .28); box-shadow: 0 0 0 1px rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .35);
+  font-family: var(--body, system-ui, sans-serif); font-size: 13px; line-height: 1.5; color: #c9d4e0;
+}
+.save-card .save-title { margin: 0 0 8px; color: var(--ice, #6fe3ff); }
+.save-card p { margin: 0 0 8px; }
+.save-card b { color: #fff; }
+.save-steps { margin: 4px 0 10px; padding: 0; list-style: none; counter-reset: st; }
+.save-steps li { counter-increment: st; position: relative; padding: 3px 0 3px 30px; }
+.save-steps li::before {
+  content: counter(st); position: absolute; left: 0; top: 3px; width: 20px; height: 20px; border-radius: 50%;
+  display: grid; place-items: center; font: 700 11px/1 var(--display, system-ui); color: #04121a; background: var(--ice, #6fe3ff);
+}
+.save-card .set-install { margin-top: 4px; }
+.wel-save { color: var(--ice, #6fe3ff); opacity: .85; margin-top: 4px; }

@@ -46,7 +46,7 @@ async def main():
         check('debug rules: impossible on the published game (any link) · Wi-Fi dev server needs the key, never in the app · localhost on', dbg == [False, False, False, True, False, False, False, True, False], str(dbg))
         await ctx.close()
 
-        # ================= Save LongDrive =================
+        # ================= Add to Home Screen (separate from saving) =================
         ctx = await b.new_context(**V); await ctx.add_init_script(INIT)
         page = await ctx.new_page(); ev = page.evaluate
         await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(2000)
@@ -66,7 +66,7 @@ async def main():
               cases == {'iphone': 'ios-safari', 'ipad': 'ios-safari', 'iosChrome': 'ios-other', 'androidPrompt': 'prompt', 'androidNoPrompt': 'android-menu',
                         'androidFirefox': 'android-firefox', 'macSafari': 'mac-safari', 'desktopFirefox': 'desktop-unsupported', 'desktopChrome': 'desktop-menu', 'installed': 'installed'}, json.dumps(cases))
         await page.click('#menu-settings'); await page.wait_for_timeout(250)
-        check('one Save LongDrive button, in Settings (menu keeps its four destinations)', await ev("document.getElementById('menu-install').offsetParent !== null && document.getElementById('menu-install').textContent === 'Save LongDrive' && !!document.getElementById('menu-install').closest('#scr-sound')"))
+        check('one Add to Home Screen button, in Settings (menu keeps its four destinations)', await ev("document.getElementById('menu-install').offsetParent !== null && document.getElementById('menu-install').textContent === 'Add to Home Screen' && !!document.getElementById('menu-install').closest('#scr-sound')"))
         # a real install prompt (simulated beforeinstallprompt event, as Chrome fires it)
         await ev("""window.__prompted = 0; const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted++; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); 0""")
         await page.click('#menu-install'); await page.wait_for_timeout(300)
@@ -86,9 +86,13 @@ async def main():
         ctx = await b.new_context(**V, user_agent=IPHONE_UA); await ctx.add_init_script(INIT)
         page = await ctx.new_page(); ev = page.evaluate
         await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(2000)
-        await page.click('#menu-settings'); await page.click('#menu-install'); await page.wait_for_timeout(300)
+        await page.click('#menu-settings'); await page.wait_for_timeout(300)
+        card = await ev("document.getElementById('save-steps').innerText")
+        check('iPhone Safari: the progress card lists Open in Safari → Share → Add to Home Screen → Add (the separate button is not needed)',
+              card.split('\n') == ['Open LongDrive in Safari.', 'Tap the Share button.', 'Select Add to Home Screen.', 'Tap Add.'] and await ev("document.getElementById('menu-install').hidden"), card.replace('\n', ' | '))
+        await ev('LongDrive.install.open()'); await page.wait_for_timeout(300)
         steps = await ev("document.getElementById('ins-steps').innerText")
-        check('iPhone Safari: Share → Add to Home Screen → Add, with icons; no fake Install button',
+        check('iPhone Safari sheet: Share → Add to Home Screen → Add, with icons; no fake Install button',
               'Share' in steps and 'Add to Home Screen' in steps and 'Add' in steps and await ev("document.querySelectorAll('#ins-steps svg').length") >= 2 and await ev("document.getElementById('ins-install').hidden"), steps.replace('\n', ' | '))
         off = await ev("document.getElementById('ins-offline').textContent")
         check('explains offline play in plain words (no technical terms)', 'without internet' in off and not any(w in off.lower() for w in ('cache', 'service worker')), off)
@@ -99,7 +103,7 @@ async def main():
         await ctx.add_init_script(INIT + "; Object.defineProperty(navigator, 'standalone', { get: () => true })")
         page = await ctx.new_page(); ev = page.evaluate
         await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(2000)
-        check('already on the Home Screen: the button is hidden', await ev("document.getElementById('menu-install').hidden"))
+        check('already on the Home Screen: the button and the Home Screen steps are hidden (the saving text stays)', await ev("document.getElementById('menu-install').hidden && document.getElementById('save-home').hidden && document.getElementById('save-card').textContent.includes('automatically saves your progress')"))
         await ctx.close()
 
         ctx = await b.new_context(**V, user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'); await ctx.add_init_script(INIT)

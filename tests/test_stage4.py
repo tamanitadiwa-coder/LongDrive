@@ -122,7 +122,7 @@ async def main():
         await page.keyboard.press('ArrowLeft'); await page.wait_for_timeout(300)
         await page.keyboard.press('ArrowLeft'); await page.wait_for_timeout(300)   # against the road edge
         v = await ev('window.__vib.slice()')
-        check('lane change → a tiny tick; nudging the road edge → a light bump', '[8]' in v and '[22]' in v, str(v))
+        check('lane change → a short tick (16 ms); nudging the road edge → a firmer bump (26 ms)', '[16]' in v and '[26]' in v, str(v))
         await near_miss(page)
         check('near miss → a short subtle pulse', '[18]' in await ev('window.__vib'), str(await ev('window.__vib')))
         await ev('LongDrive.game.ghost.charges = 1'); await ev('window.__vib.length = 0')

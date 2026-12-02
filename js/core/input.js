@@ -60,6 +60,13 @@ export function createInput(target, cfg) {
   const laneQueue = [];        // pending { dir, t, recv, source }
   const recent = [];           // last few intents, for the debug overlay
   const stats = { swipes: 0, taps: 0, keys: 0, left: 0, right: 0, droppedFull: 0, droppedExpired: 0 };
+  // Touch feedback hooks (main.js): called synchronously INSIDE the touch
+  // event, because iOS only allows its haptic tick there.
+  //   down(x, y)          a finger touched the steering surface
+  //   swipe(dir, x, y)    that finger just fired a lane change
+  //   up()                the finger lifted / was cancelled
+  const hooks = {};
+  const callHook = (name, ...args) => { try { if (hooks[name]) hooks[name](...args); } catch (_) { /* feedback must never break steering */ } };
 
   function remember(type, source, t) {
     recent.push({ type, source, t });
@@ -95,7 +102,9 @@ export function createInput(target, cfg) {
       t0: eventTime(e),
       fired: false,
       maxTravel: 0,
+      touch: e.pointerType !== 'mouse',
     });
+    if (e.pointerType !== 'mouse') callHook('down', e.clientX, e.clientY);
     // Keep receiving moves even if the finger leaves the canvas.
     try { target.setPointerCapture(e.pointerId); } catch (_) { /* not critical */ }
   }
@@ -109,6 +118,7 @@ export function createInput(target, cfg) {
       g.fired = true; // one gesture → one lane change, no matter what follows
       stats.swipes++;
       pushLane(dx < 0 ? INTENT.LEFT : INTENT.RIGHT, t, source);
+      if (g.touch) callHook('swipe', dx < 0 ? INTENT.LEFT : INTENT.RIGHT, x, y);
     }
   }
 
@@ -125,6 +135,7 @@ export function createInput(target, cfg) {
     if (!g) return;
     pointers.delete(e.pointerId);
     const t = eventTime(e);
+    if (g.touch) callHook('up');
 
     // A very fast flick can lift before any move event crossed the line.
     tryFire(g, e.clientX, e.clientY, t, e.pointerType === 'mouse' ? 'drag' : 'swipe');
@@ -138,7 +149,9 @@ export function createInput(target, cfg) {
   }
 
   function onPointerCancel(e) {
+    const g = pointers.get(e.pointerId);
     pointers.delete(e.pointerId);
+    if (g && g.touch) callHook('up');
   }
 
   target.addEventListener('pointerdown', onPointerDown);
@@ -151,7 +164,7 @@ export function createInput(target, cfg) {
   function onKeyDown(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return; // leave browser shortcuts alone
     const tgt = e.target;
-    if (tgt && (tgt.tagName === 'INPUT' && tgt.type !== 'range' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return; // typing a name
+    if (tgt && (tgt.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(tgt.type) || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) return; // typing a name
     const intent = KEYMAP[e.code];
     if (!intent) return;
     e.preventDefault(); // stop arrows/space scrolling the page
@@ -198,6 +211,7 @@ export function createInput(target, cfg) {
   return {
     stats,
     recent,
+    hooks,
 
     /**
      * Feed an intention from another device (e.g. a game controller) into

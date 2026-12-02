@@ -144,19 +144,33 @@ export function createHud(root, handlers) {
       </div>
       <button class="btn ghost small set-haptics" id="set-haptics" type="button" aria-pressed="true">Vibration on</button>
       <p class="snd-note" id="haptics-note"></p>
-      <button class="btn ghost small set-install" id="menu-install" type="button">Save LongDrive</button>
       <p class="eyebrow snd-check">CONTROLS</p>
       <dl class="ctl-help">
         <dt>Touch</dt><dd>Swipe left / right to change lanes · GHOST button · pause button</dd>
         <dt>Keyboard</dt><dd>← → or A D steer · Shift Ghost · Esc / P pause · ↑ ↓ Enter in menus</dd>
         <dt>Controller</dt><dd>D-pad / stick steer · ✕ / A Ghost · MENU pause · ○ / B back · any brand</dd>
       </dl>
-      <p class="eyebrow snd-check">PROGRESS</p>
+      <section class="save-card" id="save-card" aria-labelledby="save-title">
+        <p class="eyebrow save-title" id="save-title">YOUR PROGRESS IS SAVED</p>
+        <p>LongDrive automatically saves your progress on this device.</p>
+        <div id="save-home">
+          <p>To keep LongDrive easily accessible, add it to your Home Screen:</p>
+          <ol class="save-steps" id="save-steps">
+            <li>Open LongDrive in Safari.</li>
+            <li>Tap the <b>Share</b> button.</li>
+            <li>Select <b>Add to Home Screen</b>.</li>
+            <li>Tap <b>Add</b>.</li>
+          </ol>
+        </div>
+        <p>Your saved progress will be available when you return using the same device and browser storage.</p>
+        <button class="btn ghost small set-install" id="menu-install" type="button">Add to Home Screen</button>
+      </section>
+      <p class="eyebrow snd-check">PROGRESS FILE</p>
       <div class="snd-pair">
         <button class="btn ghost small" id="pg-export" type="button">Export</button>
         <button class="btn ghost small" id="pg-restore" type="button">Restore</button>
       </div>
-      <p class="snd-note" id="pg-note">Progress saves on this device automatically. Export keeps a copy as a file — Restore brings it back, on this or a new phone.</p>
+      <p class="snd-note" id="pg-note">Export keeps a copy of your progress as a file — Restore brings it back, on this or a new phone.</p>
       <input id="pg-file" type="file" accept="application/json,.json" hidden>
       <button class="btn primary small snd-done" id="snd-done" type="button">Done</button>
       <p class="eyebrow snd-check dev-only">SOUND CHECK</p>
@@ -444,6 +458,12 @@ export function createHud(root, handlers) {
       el.driverLine.textContent = handle ? `DRIVER · ${handle}` : '';
     },
     setInstallButton(on) { el.menuInstall.hidden = !on; },
+    /** Settings → YOUR PROGRESS IS SAVED: the Home Screen steps for this browser (null = already installed). */
+    setHomeSteps(steps) {
+      const box = root.querySelector('#save-home');
+      box.hidden = !steps;
+      if (steps) root.querySelector('#save-steps').innerHTML = steps.map((t) => `<li>${t}</li>`).join('');
+    },
     /** Game over: Saving… / Progress saved / Unable to save (only after the write is verified). */
     setSaveLine(st) {
       const t = st === 'saving' ? 'Saving…' : st === 'saved' ? 'Progress saved' : st === 'failed' ? 'Unable to save — progress on this device may not be kept' : '';
@@ -549,7 +569,8 @@ export function createHud(root, handlers) {
       b.classList.toggle('off', !on);
       root.querySelector('#haptics-note').textContent = sup.pad ? 'Your controller can rumble.'
         : sup.phone ? 'This phone can vibrate.'
-        : 'This device has no vibration the game can use (iPhone browsers don’t allow it). A controller that supports rumble will vibrate.';
+        : sup.ios ? 'iPhone browsers can’t vibrate the phone or rumble a controller. Steering shows a touch ring instead, and some iOS versions add a light tick.'
+        : 'This device has no vibration the game can use. A controller that supports rumble will vibrate.';
     },
     /** Now playing: title, progress, next song (panel + the small chips). */
     setNowPlaying(np) {

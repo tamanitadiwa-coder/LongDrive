@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** v0.6.1: real car recordings for engine, road, start rev, near miss, pass-by, crash and reward (credits in `AUDIO_CREDITS.txt`); the road no longer resets or jumps on Play, menu or restart and never runs out; files that fail to load are retried, with a Try again card instead of a dead screen; the debug overlay cannot be turned on in the published game; v0.6.0: earned paints, improved showroom, vibration, Ghost restart checks; v0.5.3: menu Play / Garage / Records / Settings, Back buttons on every screen; v0.5.2 stronger saves; v0.5.1 driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
+**Status:** v0.6.2: steering feedback (touch-down pulse + one per lane change; on iPhone an on-screen touch ring, and Safari's switch tick where iOS still allows it), firmer controller rumble, "YOUR PROGRESS IS SAVED" card in Settings; v0.6.1: real car recordings for engine, road, start rev, near miss, pass-by, crash and reward (credits in `AUDIO_CREDITS.txt`); the road no longer resets or jumps on Play, menu or restart and never runs out; files that fail to load are retried, with a Try again card instead of a dead screen; the debug overlay cannot be turned on in the published game; v0.6.0: earned paints, improved showroom, vibration, Ghost restart checks; v0.5.3: menu Play / Garage / Records / Settings, Back buttons on every screen; v0.5.2 stronger saves; v0.5.1 driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 
@@ -98,6 +98,25 @@ A good run is roughly 2–4 km, so the final car is a long-term goal. **Balance:
 - **Turntables:** `assets/garage/*.webp` are about 1.1 MB for all five, about 200–230 KB each. The game loads only the car on show, and its neighbours a moment later.
 - **Gameplay sprites:** about 20 KB each.
 - **Offline:** everything is cached for offline play when the app is installed. Regenerate with `python tools/render-vehicles.py --garage`.
+
+## Steering feedback and saving help (v0.6.2)
+
+- **Touch steering** (LongDrive's "joystick" is the swipe surface): a short
+  pulse when a finger lands, one per lane change, nothing while a finger
+  rests or keeps dragging. Fired inside the touch event itself
+  (`input.hooks` → `haptics.touch`).
+  - Android browsers: `navigator.vibrate` (10 ms touch, 16 ms lane).
+  - iPhone: no browser on iOS can vibrate the phone or rumble a controller.
+    LongDrive shows an ice-blue ring under the finger and a chevron streak
+    on each lane change (`js/ui/touch-fx.js`), and toggles a hidden
+    `<input type=checkbox switch>` to ask for Safari's system tick (iOS 18+;
+    unofficial, reportedly removed in iOS 26.5 — never relied on).
+- **Controller:** lane rumble is now 60 ms (was 25 ms at 22%, too weak to
+  feel on many pads); the edge-of-road bump is firmer.
+- **Saving help:** Settings shows "YOUR PROGRESS IS SAVED" with the Home
+  Screen steps for the player's browser. Saving is automatic; the Home
+  Screen only makes LongDrive quicker to open (the button is now called
+  "Add to Home Screen").
 
 ## Final polish (v0.6.1)
 

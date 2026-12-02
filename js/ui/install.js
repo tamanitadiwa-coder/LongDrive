@@ -1,4 +1,5 @@
-// LongDrive — "Save LongDrive" (add to Home Screen) help.
+// LongDrive — "Add to Home Screen" help. (Separate from saving: progress
+// saves automatically either way; this only makes LongDrive quicker to open.)
 //
 // One button on the main menu opens a short sheet with the steps for THIS
 // browser. Where the browser offers a real install prompt (Chrome, Edge,
@@ -54,6 +55,16 @@ const STEPS = {
   installed: { title: 'LongDrive is on your Home Screen', steps: [['', 'You’re already playing the installed game.']] },
 };
 
+/** The Home Screen steps for a platform, as plain HTML list items (Settings card). */
+export function homeScreenSteps(p) {
+  if (p === 'ios-safari' || p === 'ios-other') {
+    // the owner's exact wording
+    return ['Open LongDrive in Safari.', 'Tap the <b>Share</b> button.', 'Select <b>Add to Home Screen</b>.', 'Tap <b>Add</b>.'];
+  }
+  if (p === 'prompt') return ['Tap <b>Add to Home Screen</b> below.', 'Choose <b>Install</b> and confirm.'];
+  return (STEPS[p] || STEPS.unknown).steps.map(([, text]) => text);
+}
+
 export function createInstallHelp(root, { getOfflineReady, onUi, onClose }) {
   let deferred = null; // the browser's real install prompt, if it offers one
   window.addEventListener('beforeinstallprompt', (e) => {
@@ -73,12 +84,12 @@ export function createInstallHelp(root, { getOfflineReady, onUi, onClose }) {
   wrap.className = 'screen dim';
   wrap.id = 'scr-install';
   wrap.setAttribute('data-ui', '');
-  wrap.setAttribute('aria-label', 'Save LongDrive');
+  wrap.setAttribute('aria-label', 'Add LongDrive to your Home Screen');
   wrap.innerHTML = `
-    <p class="eyebrow">SAVE LONGDRIVE</p>
+    <p class="eyebrow">ADD TO HOME SCREEN</p>
     <h2 class="ins-title" id="ins-title"></h2>
     <ol class="ins-steps" id="ins-steps"></ol>
-    <p class="ins-why">It opens like an app, straight from your Home Screen.</p>
+    <p class="ins-why">It opens like an app, straight from your Home Screen. Your progress saves automatically either way.</p>
     <p class="ins-offline" id="ins-offline"></p>
     <button class="btn primary" id="ins-install" type="button">Install</button>
     <button class="btn ghost small" id="ins-done" type="button">Done</button>`;

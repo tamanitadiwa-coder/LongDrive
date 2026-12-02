@@ -19,8 +19,9 @@ import { createHud } from './ui/hud.js';
 import { createGarage } from './ui/garage.js';
 import { createIdentity } from './core/identity.js';
 import { createWelcome } from './ui/welcome.js';
-import { createInstallHelp } from './ui/install.js';
+import { homeScreenSteps, createInstallHelp } from './ui/install.js';
 import { createHaptics } from './core/haptics.js';
+import { createTouchFx } from './ui/touch-fx.js';
 import { capacityFor, nextUnlock } from './game/progression.js';
 
 const stage = document.getElementById('stage');
@@ -43,6 +44,27 @@ const haptics = createHaptics({
   },
   isEnabled: () => storage.data.settings.haptics !== false,
 });
+
+// ---------- Steering touch feedback ----------
+// The swipe surface is LongDrive's steering control. Feedback fires inside
+// the touch event itself (input.hooks): a short pulse when a finger lands,
+// one per lane change, nothing while a finger just rests. Phones that can
+// vibrate (Android) vibrate; on iPhone, Safari's switch tick is tried and
+// the on-screen ring / streak always answers (touch-fx.js).
+const touchFx = createTouchFx(document.getElementById('stage'));
+const steering = () => state.is(STATES.PLAYING) && game && game.mode === 'run';
+const showTouchFx = () => !haptics.support().phone || storage.data.settings.haptics === false;
+input.hooks.down = (x, y) => {
+  if (!steering()) return;
+  haptics.touch('engage');
+  if (showTouchFx()) touchFx.down(x, y);
+};
+input.hooks.swipe = (dir, x, y) => {
+  if (!steering()) return;
+  haptics.touch('lane');
+  if (showTouchFx()) touchFx.swipe(dir, x, y);
+};
+input.hooks.up = () => { if (showTouchFx()) touchFx.up(); };
 
 let game = null; // created once the art is ready
 let swStatus = 'pending';
@@ -134,13 +156,24 @@ async function syncName() {
 }
 window.addEventListener('online', syncName);
 
-// ---------- Save LongDrive (Home Screen help) ----------
+// ---------- Add to Home Screen help ----------
+// Settings shows the "YOUR PROGRESS IS SAVED" card with this browser's steps.
+// On iPhone the card already lists the steps, so the extra button (which
+// opens the same steps as a sheet) is only shown where it adds something,
+// e.g. Android's real Install prompt.
+function refreshHomeHelp() {
+  const p = install.platform;
+  hud.setHomeSteps(p === 'installed' ? null : homeScreenSteps(p));
+  hud.setInstallButton(install.worthShowing && p !== 'ios-safari' && p !== 'ios-other');
+}
 const install = createInstallHelp(document.getElementById('ui'), {
   getOfflineReady: () => (swStatus === 'active' && !!(navigator.serviceWorker && navigator.serviceWorker.controller)) ? true
     : swStatus === 'installing' || swStatus === 'pending' ? false : null,
   onClose: () => hud.padClear(),
 });
-hud.setInstallButton(install.worthShowing);
+refreshHomeHelp();
+window.addEventListener('beforeinstallprompt', () => setTimeout(refreshHomeHelp, 0));
+window.addEventListener('appinstalled', () => setTimeout(refreshHomeHelp, 0));
 
 // ---------- Records (real numbers from this device's save) ----------
 function recordRows() {
@@ -478,6 +511,7 @@ function handleAction(a) {
 
 state.onChange((next, prev) => {
   hud.setState(next);
+  if (next !== STATES.PLAYING) touchFx.clear();
   // Sound follows the game state: pause fades it out, a new run restarts
   // the engine, leaving a run without a crash stops every game sound.
   if (next === STATES.PLAYING && prev === STATES.PAUSED) audio.resume();
@@ -486,7 +520,7 @@ state.onChange((next, prev) => {
   if (next === STATES.READY) haptics.stop();
   if (next === STATES.READY && prev === STATES.PAUSED) audio.stopRun();
   if (next === STATES.GAME_OVER) hud.setSaveLine(storage.status.state === 'saved' && Date.now() - storage.status.lastSaved > 5000 ? '' : storage.status.state);
-  if (next === STATES.READY) { refreshPlayer(); hud.setInstallButton(install.worthShowing); setTimeout(showMenuIfReady, 0); }
+  if (next === STATES.READY) { refreshPlayer(); refreshHomeHelp(); setTimeout(showMenuIfReady, 0); }
   if (next === STATES.GAME_OVER) audio.gameOver({ newBest: !!(lastResult && lastResult.isNew && !lastResult.duplicate), newCar: !!(lastResult && lastResult.newCars && lastResult.newCars.length), newPaint: !!(lastResult && lastResult.newPaints && lastResult.newPaints.length) });
   if (next === STATES.READY && prev === STATES.GAME_OVER) audio.menuMood();
   if (next === STATES.READY && game) game.attract(7);

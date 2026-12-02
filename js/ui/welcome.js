@@ -28,7 +28,8 @@ export function createWelcome(root, { identity, onDone, onUi }) {
       <button class="btn ghost small" id="wel-cancel" type="button">Cancel</button>
     </div>
     <button class="btn ghost small wel-offline" id="wel-offline" type="button">Continue on this device</button>
-    <p class="wel-note" id="wel-note"></p>`;
+    <p class="wel-note" id="wel-note"></p>
+    <p class="wel-note wel-save" id="wel-save">LongDrive automatically saves your progress on this device. More in Settings.</p>`;
   root.appendChild(wrap);
   const $ = (id) => wrap.querySelector('#' + id);
   const input = $('wel-input'), msg = $('wel-msg'), confirmBtn = $('wel-confirm'), note = $('wel-note');
