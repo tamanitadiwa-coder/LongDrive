@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.5.2',
+  version: '0.5.3',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -69,7 +69,7 @@ export const CONFIG = Object.freeze({
 
   storage: Object.freeze({
     key: 'longdrive.save',
-    schemaVersion: 3,    // 3 = v0.5.2: player identity + records; 2 = Stage 2.5: distance + garage (old saves are migrated)
+    schemaVersion: 3,    // 3 = v0.5.3: player identity + records; 2 = Stage 2.5: distance + garage (old saves are migrated)
   }),
 
   // Camera and road geometry (matches the reference composition).

@@ -67,7 +67,8 @@ const hud = createHud(document.getElementById('ui'), {
   onGarage: () => { if (!identity.needsHandle) openGarage(true); },
   onMenu: () => { if (state.is(STATES.GAME_OVER)) state.go(STATES.READY); },
   onMenuPause: () => askLeave(),
-  onInstall: () => { if (state.is(STATES.READY)) install.open(); },
+  onInstall: () => { if (state.is(STATES.READY) || state.is(STATES.PAUSED)) install.open(); },
+  getRecords: () => recordRows(),
   onChangeName: () => { hud.openSound(false); reopenSettings = true; welcome.open('change'); },
   onExport: () => exportProgress(),
   onRestoreFile: (f) => restoreProgress(f),
@@ -127,6 +128,22 @@ const install = createInstallHelp(document.getElementById('ui'), {
   onClose: () => hud.padClear(),
 });
 hud.setInstallButton(install.worthShowing);
+
+// ---------- Records (real numbers from this device's save) ----------
+function recordRows() {
+  const d = storage.data;
+  const km = (m) => `${(m / 1000).toFixed(m >= 100000 ? 0 : 1)} km`;
+  return [
+    ['Personal best', d.best ? fmtN(d.best) : '—'],
+    ['Longest run', d.records.bestDistance ? km(d.records.bestDistance) : '—'],
+    ['Career distance', km(d.career.distance)],
+    ['Finished runs', fmtN(d.stats.runs)],
+    ['Best combo', d.stats.bestCombo ? `×${d.stats.bestCombo}` : '—'],
+    ['Near misses in one run', d.records.bestNearMisses ? fmtN(d.records.bestNearMisses) : '—'],
+    ['Near misses, all time', fmtN(d.stats.nearMisses)],
+    ['Ghost storage', `${d.career.ghostCapacity} / ${PH.maxCapacity}`],
+  ];
+}
 
 // ---------- Pause → Back to Menu ----------
 /** Distance driven in a run that is left (not crashed) still counts towards the garage. */
@@ -396,11 +413,17 @@ function handleAction(a) {
   }
   // Controller on menus: move / press the highlight, ○/B goes back.
   if (NAV[a.type]) { hud.padNav(NAV[a.type]); return; }
+  if (hud.recordsOpen) {
+    // Records: ○/B, Esc or ✕ on nothing highlighted go back.
+    if (a.type === INTENT.CONFIRM && (a.source === 'pad' || a.source === 'key') && hud.padActivate()) return;
+    if (a.type === INTENT.BACK || a.type === INTENT.PAUSE || (a.type === INTENT.CONFIRM && a.source !== 'tap')) hud.openRecords(false);
+    return;
+  }
   if (hud.soundOpen) {
-    // Sound panel: only the controller acts here (touch uses the panel itself).
-    if (a.source !== 'pad') return;
+    // Settings: controller and keyboard act here (touch uses the panel itself).
+    if (a.source !== 'pad' && a.source !== 'key') return;
     if (a.type === INTENT.CONFIRM && hud.padActivate()) return;
-    if (a.type === INTENT.BACK || a.type === INTENT.PAUSE || a.type === INTENT.CONFIRM) hud.openSound(false);
+    if (a.type === INTENT.BACK || a.type === INTENT.PAUSE || (a.type === INTENT.CONFIRM && a.source === 'pad')) hud.openSound(false);
     return;
   }
   if (a.type === INTENT.BACK) {
@@ -518,6 +541,7 @@ setInterval(() => {
 
 // ---------- Debug (only with ?debug=1) ----------
 
+if (isDebugEnabled()) document.documentElement.classList.add('dev'); // developer-only panels (sound check)
 const debug = isDebugEnabled()
   ? createDebug({
       stage, loop, renderer, state, input, storage,

@@ -51,7 +51,7 @@ async def main():
 
         # ---------- main menu ----------
         names = await ev("[...document.querySelectorAll('#scr-start .menu button')].map(b => b.textContent)")
-        check('main menu: Play / Garage / Settings (+ the small Save LongDrive link)', names == ['Play', 'Garage', 'Settings', 'Save LongDrive'], str(names))
+        check('main menu: Play / Garage / Records / Settings', names == ['Play', 'Garage', 'Records', 'Settings'], str(names))
         check('no garage art is loaded before the Garage is opened', reqs == [], str(reqs))
         await page.click('#menu-settings'); await page.wait_for_timeout(250)
         check('Settings opens the sound settings', await ev("document.getElementById('scr-sound').classList.contains('on')"))

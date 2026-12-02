@@ -63,7 +63,8 @@ async def main():
         check('platform detection: iPhone/iPad Safari, iOS Chrome, Android with/without install prompt, Firefox, Mac Safari, desktop, installed',
               cases == {'iphone': 'ios-safari', 'ipad': 'ios-safari', 'iosChrome': 'ios-other', 'androidPrompt': 'prompt', 'androidNoPrompt': 'android-menu',
                         'androidFirefox': 'android-firefox', 'macSafari': 'mac-safari', 'desktopFirefox': 'desktop-unsupported', 'desktopChrome': 'desktop-menu', 'installed': 'installed'}, json.dumps(cases))
-        check('one button on the main menu', await ev("document.getElementById('menu-install').offsetParent !== null && document.getElementById('menu-install').textContent === 'Save LongDrive'"))
+        await page.click('#menu-settings'); await page.wait_for_timeout(250)
+        check('one Save LongDrive button, in Settings (menu keeps its four destinations)', await ev("document.getElementById('menu-install').offsetParent !== null && document.getElementById('menu-install').textContent === 'Save LongDrive' && !!document.getElementById('menu-install').closest('#scr-sound')"))
         # a real install prompt (simulated beforeinstallprompt event, as Chrome fires it)
         await ev("""window.__prompted = 0; const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted++; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); window.dispatchEvent(e); 0""")
         await page.click('#menu-install'); await page.wait_for_timeout(300)
@@ -73,6 +74,7 @@ async def main():
         check('…never pops up by itself', True)
         await page.keyboard.press('Escape'); await page.wait_for_timeout(200)
         check('Esc closes the sheet', not await ev("document.getElementById('scr-install').classList.contains('on')"))
+        await page.click('#snd-back'); await page.wait_for_timeout(200)
         await page.click('#menu-play'); await page.wait_for_timeout(500)
         await ev("document.getElementById('menu-install').click()"); await page.wait_for_timeout(200)
         check('not available during a run (menu hidden; even a forced click opens nothing)', not await ev("document.getElementById('scr-start').classList.contains('on')")
@@ -82,7 +84,7 @@ async def main():
         ctx = await b.new_context(**V, user_agent=IPHONE_UA); await ctx.add_init_script(INIT)
         page = await ctx.new_page(); ev = page.evaluate
         await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(2000)
-        await page.click('#menu-install'); await page.wait_for_timeout(300)
+        await page.click('#menu-settings'); await page.click('#menu-install'); await page.wait_for_timeout(300)
         steps = await ev("document.getElementById('ins-steps').innerText")
         check('iPhone Safari: Share → Add to Home Screen → Add, with icons; no fake Install button',
               'Share' in steps and 'Add to Home Screen' in steps and 'Add' in steps and await ev("document.querySelectorAll('#ins-steps svg').length") >= 2 and await ev("document.getElementById('ins-install').hidden"), steps.replace('\n', ' | '))
@@ -101,9 +103,52 @@ async def main():
         ctx = await b.new_context(**V, user_agent='Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0'); await ctx.add_init_script(INIT)
         page = await ctx.new_page(); ev = page.evaluate
         await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(2000)
-        await page.click('#menu-install'); await page.wait_for_timeout(300)
+        await page.click('#menu-settings'); await page.click('#menu-install'); await page.wait_for_timeout(300)
         txt = await ev("document.getElementById('ins-steps').innerText")
         check('unsupported browser: says it can’t install (suggests a bookmark) — no false claim', 'can’t install' in txt and 'Bookmark' in txt, txt)
+        await ctx.close()
+
+        # ================= Stage 3: menu, Records, Back buttons, no public diagnostics =================
+        ctx = await b.new_context(**V); await ctx.add_init_script(INIT)
+        page = await ctx.new_page(); ev = page.evaluate
+        await page.goto(BASE); await page.wait_for_timeout(2000)
+        await page.click('#menu-settings'); await page.wait_for_timeout(250)
+        check('public Settings: no sound-check buttons or technical readout', await ev("[...document.querySelectorAll('#scr-sound .dev-only')].every(n => n.offsetParent === null)"))
+        await ctx.close()
+        ctx = await b.new_context(**V); await ctx.add_init_script(INIT); await ctx.add_init_script(FAKE)
+        page = await ctx.new_page(); ev = page.evaluate
+        await page.goto(BASE + '?debug=1&seed=5'); await page.wait_for_timeout(2000)
+        names = await ev("[...document.querySelectorAll('#scr-start .menu .btn')].map(b => b.textContent)")
+        check('main menu: PLAY · GARAGE · RECORDS · SETTINGS', names == ['Play', 'Garage', 'Records', 'Settings'], str(names))
+        await ev("LongDrive.storage.recordRun(3456, { runId: 'rec-1', distance: 4321, nearMisses: 6, bestCombo: 4 })")
+        await page.click('#menu-records'); await page.wait_for_timeout(300)
+        rows = dict(await ev("[...document.querySelectorAll('#rec-list .rec-row')].map(r => [r.children[0].textContent, r.children[1].textContent])"))
+        check('Records shows real numbers from the save', rows.get('Personal best') == '3,456' and rows.get('Longest run') == '4.3 km' and rows.get('Finished runs') == '1'
+              and rows.get('Best combo') == '×4' and rows.get('Near misses in one run') == '6', str(rows))
+        check('…no invented world rankings', 'world' not in (await ev("document.getElementById('scr-records').innerText")).lower())
+        await page.screenshot(path=os.path.join(OUT, 'launch-records.png'))
+        await page.click('#scr-records .top-back'); await page.wait_for_timeout(250)
+        check('Records: ‹ Back (touch) returns to the menu', not await ev("document.getElementById('scr-records').classList.contains('on')") and await ev("document.getElementById('scr-start').classList.contains('on')"))
+        await page.click('#menu-records'); await page.wait_for_timeout(200); await page.keyboard.press('Escape'); await page.wait_for_timeout(200)
+        check('Records: Esc goes back (keyboard)', not await ev("document.getElementById('scr-records').classList.contains('on')"))
+        await page.click('#menu-settings'); await page.wait_for_timeout(200)
+        check('Settings: a visible ‹ Back at the top', await ev("(() => { const r = document.getElementById('snd-back').getBoundingClientRect(); return r.top >= 0 && r.top < 120 && r.height >= 40; })()"))
+        await ev("document.getElementById('scr-sound').scrollTop = 3000"); await page.wait_for_timeout(200)
+        check('…still visible after scrolling down', await ev("(() => { const r = document.getElementById('snd-back').getBoundingClientRect(); return r.top >= 0 && r.top < 120; })()"))
+        await page.click('#snd-back'); await page.wait_for_timeout(200)
+        check('…and it returns to the menu', not await ev('LongDrive.hud.soundOpen'))
+        await page.click('#menu-settings'); await page.wait_for_timeout(200); await page.keyboard.press('Escape'); await page.wait_for_timeout(200)
+        check('Settings: Esc goes back (keyboard)', not await ev('LongDrive.hud.soundOpen'))
+        async def press(i):
+            await ev(f'__set({i}, true)'); await page.wait_for_timeout(70); await ev(f'__set({i}, false)'); await page.wait_for_timeout(100)
+        await ev('__padOn = true'); await page.wait_for_timeout(200)
+        for _ in range(6):
+            if await ev("(document.querySelector('.pad-focus') || {}).id") == 'menu-records': break
+            await press(13)
+        await press(0); await page.wait_for_timeout(200)
+        c1 = await ev("document.getElementById('scr-records').classList.contains('on')")
+        await press(1); await page.wait_for_timeout(200)
+        check('controller: D-pad to Records, ✕ opens it, ○/B goes back', c1 and not await ev("document.getElementById('scr-records').classList.contains('on')"))
         await ctx.close()
 
         # ================= music: autoplay refused → first tap =================

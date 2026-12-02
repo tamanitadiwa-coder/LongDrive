@@ -68,8 +68,8 @@ export function createHud(root, handlers) {
       <nav class="menu" aria-label="Main menu">
         <button class="btn primary" id="menu-play" type="button">Play</button>
         <button class="btn ghost" id="menu-garage" type="button">Garage</button>
+        <button class="btn ghost" id="menu-records" type="button">Records</button>
         <button class="btn ghost" id="menu-settings" type="button">Settings</button>
-        <button class="btn ghost small menu-install" id="menu-install" type="button">Save LongDrive</button>
       </nav>
       <div class="np-chip" data-np><span class="np-note" aria-hidden="true">♪</span><span class="np-chip-title">—</span><button class="np-chip-skip" type="button" data-np-skip aria-label="Next song">›</button></div>
     </section>
@@ -109,8 +109,14 @@ export function createHud(root, handlers) {
       <button class="btn ghost" id="cf-yes" type="button">Leave</button>
     </section>
 
+    <section class="screen dim" id="scr-records" data-ui data-scroll aria-label="Records">
+      <div class="scr-head"><button class="top-back" type="button" data-back aria-label="Back">‹ Back</button><p class="eyebrow">RECORDS</p></div>
+      <div class="rec-list" id="rec-list"></div>
+      <p class="rec-note" id="rec-note">Your records on this device.</p>
+    </section>
+
     <section class="screen dim" id="scr-sound" data-ui data-scroll aria-label="Settings">
-      <p class="eyebrow">SETTINGS</p>
+      <div class="scr-head"><button class="top-back" type="button" id="snd-back" data-back aria-label="Back">‹ Back</button><p class="eyebrow">SETTINGS</p></div>
       <div class="np-card pl-card" id="pl-card">
         <p class="np-label">DRIVER</p>
         <p class="np-title" id="pl-name">—</p>
@@ -136,6 +142,13 @@ export function createHud(root, handlers) {
         <button class="btn ghost small" id="snd-sfxon" type="button" aria-pressed="true">Effects on</button>
         <button class="btn ghost small" id="snd-mute" type="button" aria-pressed="false">Mute all</button>
       </div>
+      <button class="btn ghost small set-install" id="menu-install" type="button">Save LongDrive</button>
+      <p class="eyebrow snd-check">CONTROLS</p>
+      <dl class="ctl-help">
+        <dt>Touch</dt><dd>Swipe left / right to change lanes · GHOST button · pause button</dd>
+        <dt>Keyboard</dt><dd>← → or A D steer · Shift Ghost · Esc / P pause · ↑ ↓ Enter in menus</dd>
+        <dt>Controller</dt><dd>D-pad / stick steer · ✕ / A Ghost · MENU pause · ○ / B back · any brand</dd>
+      </dl>
       <p class="eyebrow snd-check">PROGRESS</p>
       <div class="snd-pair">
         <button class="btn ghost small" id="pg-export" type="button">Export</button>
@@ -144,16 +157,16 @@ export function createHud(root, handlers) {
       <p class="snd-note" id="pg-note">Progress saves on this device automatically. Export keeps a copy as a file — Restore brings it back, on this or a new phone.</p>
       <input id="pg-file" type="file" accept="application/json,.json" hidden>
       <button class="btn primary small snd-done" id="snd-done" type="button">Done</button>
-      <p class="eyebrow snd-check">SOUND CHECK</p>
-      <div class="snd-tests">
+      <p class="eyebrow snd-check dev-only">SOUND CHECK</p>
+      <div class="snd-tests dev-only">
         <button class="btn ghost small" type="button" data-test="tone">Test tone</button>
         <button class="btn ghost small" type="button" data-test="engine">Engine</button>
         <button class="btn ghost small" type="button" data-test="near">Near miss</button>
         <button class="btn ghost small" type="button" data-test="ghost">Ghost</button>
         <button class="btn ghost small" type="button" data-test="crash">Crash</button>
       </div>
-      <pre class="snd-diag" id="snd-diag" aria-live="polite"></pre>
-      <p class="snd-note">Sound starts after your first tap. Turn up the iPhone volume (side buttons) and tap Test tone.</p>
+      <pre class="snd-diag dev-only" id="snd-diag" aria-live="polite"></pre>
+      <p class="snd-note">No sound? Tap the screen once, and check the volume buttons and the silent switch.</p>
     </section>
   `;
 
@@ -192,6 +205,14 @@ export function createHud(root, handlers) {
   $('menu-garage').addEventListener('click', () => handlers.onGarage && handlers.onGarage());
   $('menu-settings').addEventListener('click', () => openSound(true));
   $('menu-install').addEventListener('click', () => handlers.onInstall && handlers.onInstall());
+  $('menu-records').addEventListener('click', () => hud.openRecords(true));
+  // every "‹ Back" at the top of a screen
+  for (const b of root.querySelectorAll('[data-back]')) {
+    b.addEventListener('click', () => {
+      if (b.closest('#scr-records')) hud.openRecords(false);
+      else if (b.closest('#scr-sound')) openSound(false);
+    });
+  }
   $('btn-menu-pause').addEventListener('click', () => handlers.onMenuPause && handlers.onMenuPause());
   $('pl-change').addEventListener('click', () => handlers.onChangeName && handlers.onChangeName());
   $('pg-export').addEventListener('click', () => handlers.onExport && handlers.onExport());
@@ -246,9 +267,9 @@ export function createHud(root, handlers) {
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.dataset.test || b.hasAttribute('data-np-skip') || b === el.npSkip || !handlers.onUi) return;
-    const kind = b.id === 'snd-done' || b.id === 'btn-menu-over' ? 'back'
+    const kind = b.id === 'snd-done' || b.id === 'btn-menu-over' || b.hasAttribute('data-back') ? 'back'
       : b === el.npOnOff || b === el.sfxOn || b === el.mute ? 'toggle'
-      : b.id === 'menu-settings' || b.id === 'btn-sound-pause' || b.id === 'hud-sound' ? 'open'
+      : b.id === 'menu-settings' || b.id === 'menu-records' || b.id === 'btn-sound-pause' || b.id === 'hud-sound' ? 'open'
       : b.id === 'menu-play' || b.id === 'btn-restart' || b.id === 'btn-restart-pause' || b.id === 'btn-resume' ? null : 'select';
     if (kind) handlers.onUi(kind);
   });
@@ -387,6 +408,18 @@ export function createHud(root, handlers) {
     },
 
     get soundOpen() { return soundOpen; },
+    /** Records screen (real numbers from the save; no online rankings until a leaderboard exists). */
+    openRecords(on) {
+      const scr = root.querySelector('#scr-records');
+      if (on && handlers.getRecords) {
+        const rows = handlers.getRecords();
+        root.querySelector('#rec-list').innerHTML = rows.map(([k, v]) => `<div class="rec-row"><span>${k}</span><b>${v}</b></div>`).join('');
+      }
+      show(scr, on);
+      root.classList.toggle('records-open', on);
+      hud.padClear();
+    },
+    get recordsOpen() { return root.querySelector('#scr-records').classList.contains('on'); },
     /** A yes/no question over the current screen. cb(true|false). */
     ask({ title, text = '', yes, no }, cb) {
       el.cfTitle.textContent = title;
@@ -426,7 +459,7 @@ export function createHud(root, handlers) {
     // (and sliders) of whatever screen is on top; ✕/A presses it.
     padFocusables() {
       const gar = root.querySelector('#scr-garage.on');
-      const top = root.querySelector('#scr-confirm.on') || root.querySelector('#scr-install.on') || root.querySelector('#scr-welcome.on');
+      const top = root.querySelector('#scr-confirm.on') || root.querySelector('#scr-install.on') || root.querySelector('#scr-welcome.on') || root.querySelector('#scr-records.on');
       const layer = top || (soundOpen ? el.soundScr : gar || root.querySelector('.screen.on:not(#scr-sound)'));
       const list = layer ? [...layer.querySelectorAll('button, input[type=range]')] : [];
       if (!top && !soundOpen && !gar && el.sound.classList.contains('on')) list.push(el.sound);

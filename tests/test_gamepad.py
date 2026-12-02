@@ -214,7 +214,7 @@ async def main():
         await press(CROSS); await w(250)
         check('✕ / A on "Sound" opens the sound panel', await ev("document.getElementById('scr-sound').classList.contains('on')"))
         await press(13); await w(80)
-        check('settings panel: D-pad ↓ starts on the first control (Change name)', await ev("document.querySelector('.pad-focus') && document.querySelector('.pad-focus').id") == 'pl-change')
+        check('settings panel: D-pad ↓ starts on the first control (‹ Back)', await ev("document.querySelector('.pad-focus') && document.querySelector('.pad-focus').id") == 'snd-back')
         for _ in range(12):
             if await ev("(document.querySelector('.pad-focus') || {}).id") == 'snd-fx': break
             await press(13); await w(70)
