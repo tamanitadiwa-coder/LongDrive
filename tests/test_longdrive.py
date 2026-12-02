@@ -4,7 +4,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE   # same sub-path as GitHub Pages
-VER = '0.5.3'
+VER = '0.6.0'
 CACHE = f'longdrive-v{VER}'
 results = []
 
@@ -58,7 +58,7 @@ async def main():
         vers |= set(re.findall(r"longdrive-v([0-9.]+)", open(ROOT + '/sw.js').read()))
         check('release: one version everywhere (index, config, sw)', vers == {VER}, str(vers))
         mods = await ev("performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/js/'))")
-        check('all 28 modules loaded via versioned ?v= addresses', len(mods) == 28 and all(m.endswith('?v=' + VER) for m in mods), str(len(mods)))
+        check('all 29 modules loaded via versioned ?v= addresses', len(mods) == 29 and all(m.endswith('?v=' + VER) for m in mods), str(len(mods)))
         man = await ev("fetch(document.querySelector('link[rel=manifest]').href).then(r=>r.json())")
         check('manifest: LongDrive, portrait, standalone', man['name'] == 'LongDrive' and man['orientation'] == 'portrait' and man['display'] == 'standalone')
         check('fonts: Saira loaded', await ev("document.fonts.check('italic 800 20px Saira')"))
@@ -128,7 +128,10 @@ async def main():
         d2 = await ev('LongDrive.storage.data')
         check('best score + runs survive reload', d2['best'] == data['best'] and d2['stats']['runs'] == 2, json.dumps(d2))
         check('HUD shows saved best after reload', await ev("document.getElementById('hud-best-val').textContent.replace(/,/g,'')") == str(d2['best']))
-        await ev("localStorage.setItem('longdrive.save','{bad')"); errors.clear(); await page.reload(); await page.wait_for_timeout(1500)
+        # edit storage with the game CLOSED (a live game saves when it is left, e.g. a run checkpoint)
+        url0 = page.url
+        await page.goto(url0.split('?')[0] + 'manifest.webmanifest'); await page.wait_for_timeout(200)
+        await ev("localStorage.setItem('longdrive.save','{bad')"); errors.clear(); await page.goto(url0); await page.wait_for_timeout(1500)
         check('storage: corrupt main save → restored from backup copy', not errors and await ev('LongDrive.storage.data.best') == data['best'] and await ev('LongDrive.storage.restoredFromBackup') and await ev("LongDrive.state.current") == 'ready')
         await ev("localStorage.setItem('longdrive.save','{bad'); localStorage.setItem('longdrive.save.bak','{bad')"); errors.clear(); await page.reload(); await page.wait_for_timeout(1500)
         check('storage: both quick copies corrupt → progress recovered from the save history (IndexedDB)', not errors and await ev('LongDrive.storage.data.best') == data['best'] and await ev('LongDrive.storage.restoredFrom') == 'history' and await ev("LongDrive.state.current") == 'ready')
@@ -257,7 +260,7 @@ async def main():
         scope = await ev('navigator.serviceWorker.getRegistration().then(r=>r.scope)')
         check('sw: scope is /LongDrive/', scope.endswith('/LongDrive/'), scope)
         cached = await ev(f"caches.open('{CACHE}').then(c=>c.keys()).then(k=>k.length)")
-        check('sw: all 141 core files cached (code, art, sound, garage, fonts)', cached == 141, str(cached))
+        check('sw: all 142 core files cached (code, art, sound, garage, fonts)', cached == 142, str(cached))
         await ctx.set_offline(True)
         await page.goto(BASE + '?sw=1&debug=1'); await page.wait_for_timeout(1800)
         check('offline: game loads, art decodes, start screen ready', await ev("!!window.LongDrive && LongDrive.state.current === 'ready' && !!LongDrive.game") and not errors, '; '.join(errors))

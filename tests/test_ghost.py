@@ -140,13 +140,16 @@ async def main():
                 if await ev("LongDrive.state.current") == 'gameOver': break
                 await page.wait_for_timeout(50)
             return await ev('LongDrive.lastResult')
+        # a fresh device with an old save: edit storage with the game closed, history cleared too
+        await page.goto(_BASE + 'manifest.webmanifest'); await page.wait_for_timeout(200)
+        await ev("new Promise(r => { const q = indexedDB.deleteDatabase('longdrive'); q.onsuccess = q.onerror = () => r(0); })")
         await ev("localStorage.clear(); localStorage.setItem('longdrive.save', JSON.stringify({version:1, best:0, career:{score:9950, ghostCapacity:1, lastRunId:''}}))")
-        await page.reload(); await page.wait_for_timeout(1500)
+        await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(1500)
         r = await run_and_crash(2.2)
         car = await ev('LongDrive.storage.data.career')
         check('career score adds the finished run', car['score'] == 9950 + r['score'], f"{car['score']} = 9950 + {r['score']}")
         check('crossing 10,000 → storage 2, notice "GHOST STORAGE UPGRADED · 2"', car['ghostCapacity'] == 2 and r['unlocked']
-              and await ev("document.getElementById('over-unlock').textContent") == 'GHOST STORAGE UPGRADED · 2')
+              and (await ev("document.getElementById('over-unlock').textContent")).endswith('GHOST STORAGE UPGRADED · 2'), str([car['ghostCapacity'], r['unlocked']]) + ' ' + await ev("document.getElementById('over-unlock').textContent"))
         check('unlocking storage does NOT award a charge', await ev('LongDrive.game.ghost.charges') == 0)
         before = await ev('JSON.stringify(LongDrive.storage.data.career) + LongDrive.storage.data.stats.runs')
         await ev('LongDrive.game.hooks.over(LongDrive.game.result)')

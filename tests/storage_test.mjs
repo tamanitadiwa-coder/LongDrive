@@ -86,10 +86,10 @@ const V1 = {
   s.recordRun(10, { runId: 'c', distance: 5 });
   const got = s.unlockByDistance(); // what the game does after every finished run
   check('crossing the threshold in a run → unlocked once', got.join() === 'veloce' && d.garage.owned.veloce && s.unlockByDistance().length === 0, got.join());
-  check('owned car can be selected and painted', s.selectCar('veloce') && s.setPaint('veloce', 'midnight') && d.garage.selected === 'veloce');
+  check('owned car can be selected and painted with an EARNED paint (20 km: Midnight Black yes, Midnight Blue at 70 km no)', s.selectCar('veloce') && !s.setPaint('veloce', 'midnight') && s.setPaint('veloce', 'black') && d.garage.selected === 'veloce');
   // reload: persisted
   const s2 = open();
-  check('selection, paint, unlocks and distance persist across sessions', s2.data.garage.selected === 'veloce' && s2.data.garage.paint.veloce === 'midnight' && s2.data.garage.owned.veloce && s2.data.career.distance === d.career.distance);
+  check('selection, paint, unlocks and distance persist across sessions', s2.data.garage.selected === 'veloce' && s2.data.garage.paint.veloce === 'black' && s2.data.garage.owned.veloce && s2.data.career.distance === d.career.distance);
   // a run that ends never resets the collection or distance
   const before = s2.data.career.distance;
   s2.recordRun(0, { runId: 'crash-at-start', distance: 0 });
@@ -183,6 +183,42 @@ import { checksum } from '../js/core/storage.js';
   fresh.recordRun(10, { runId: 'r-ok', distance: 10 });
   await fresh.flush();
   check('storage back: next save verified → "saved"', states.at(-1) === 'saved', states.join(','));
+}
+
+// ---------- 7. Stage 4: earned paints ----------
+{
+  const m = shim();
+  const s = open();
+  const P = s.data.garage.paints;
+  check('new player: Arrow in Arctic White, the only unlocked paint', s.data.garage.selected === 'coupe' && s.data.garage.paint.coupe === 'white'
+    && Object.entries(P).filter(([, v]) => v).map(([k]) => k).join() === 'white');
+  check('a locked paint can’t be applied', !s.setPaint('coupe', 'glacier') && s.data.garage.paint.coupe === 'white');
+  s.recordRun(100, { runId: 'p-1', distance: 4999 }); s.unlockByDistance();
+  check('4.999 km: still white only', !s.paintUnlocked('glacier'));
+  s.recordRun(100, { runId: 'p-2', distance: 6000 }); s.unlockByDistance();
+  check('5 km → Ice Blue, 10 km → Racing Red (both earned by one long run), reported as new', s.paintUnlocked('glacier') && s.paintUnlocked('red') && s.lastNewPaints.join() === 'glacier,red');
+  check('…and can be applied', s.setPaint('coupe', 'glacier') && s.data.garage.paint.coupe === 'glacier');
+  s.recordRun(100, { runId: 'p-3', distance: 9500 }); const cars = s.unlockByDistance();
+  check('20 km: Veloce unlocks wearing its factory Racing Red; Midnight Black (15 km) unlocked too', cars.join() === 'veloce' && s.data.garage.paint.veloce === 'red' && s.paintUnlocked('black') && !s.paintUnlocked('graphite'));
+  s.recordRun(100, { runId: 'p-4', distance: 1 }); // a crash with nothing new
+  check('crashes never remove unlocked paints; nothing new reported', s.unlockByDistance().length === 0 && s.lastNewPaints.length === 0 && s.paintUnlocked('red'));
+  check('paints persist across sessions', open().data.garage.paints.glacier === true && open().data.garage.paint.coupe === 'glacier');
+  void m;
+}
+{
+  // a v0.5.x player (schema 3) wearing Volt on the Arrow and Midnight on the Veloce, 30 km driven
+  const V3 = { version: 3, best: 900, stats: { runs: 9, nearMisses: 3, bestCombo: 2, abandoned: 0 }, records: { bestDistance: 4000, bestNearMisses: 2 },
+    career: { score: 32000, ghostCapacity: 3, lastRunId: 'z', lastLeftId: '', distance: 30000, distanceEstimated: false },
+    garage: { selected: 'veloce', owned: { coupe: true, veloce: true }, paint: { coupe: 'volt', veloce: 'midnight' } },
+    player: { id: 'x-1234567890abcdef', handle: 'Old_Hand', norm: 'oldhand', status: 'local', token: '', since: 1, previous: '' } };
+  const m = shim({ [KEY]: JSON.stringify(V3) });
+  const s = open();
+  check('v0.5.x save → paints: the colours already worn stay (Neon Lime, Midnight Blue) and stay applied', s.migratedFrom === 3
+    && s.data.garage.paint.coupe === 'volt' && s.data.garage.paint.veloce === 'midnight' && s.paintUnlocked('volt') && s.paintUnlocked('midnight'));
+  s.unlockByDistance();
+  check('…the rest unlock by career distance (30 km: up to Silver, not Electric Violet or Gold)', s.paintUnlocked('silver') && s.paintUnlocked('graphite') && !s.paintUnlocked('violet') && !s.paintUnlocked('gold'));
+  check('…everything else kept (driver, best, Ghost storage, cars, selection); original kept under .v3', s.data.player.handle === 'Old_Hand' && s.data.best === 900
+    && s.data.career.ghostCapacity === 3 && s.data.garage.selected === 'veloce' && m.get(KEY + '.v3') === JSON.stringify(V3));
 }
 
 // ---------- 6. Stage 2: run checkpoints, revision counter ----------

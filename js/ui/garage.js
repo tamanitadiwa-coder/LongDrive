@@ -40,6 +40,7 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
       <dl class="gar-stats" id="gar-stats"></dl>
       <div class="gar-paints" id="gar-paints" role="group" aria-label="Paint"></div>
       <p class="gar-paint-name" id="gar-paint-name"></p>
+      <p class="gar-paint-next" id="gar-paint-next"></p>
       <button class="btn primary" id="gar-action" type="button"></button>
     </div>`;
   root.appendChild(section);
@@ -50,7 +51,7 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
   const el = {
     total: $('gar-total'), index: $('gar-index'), name: $('gar-name'), kind: $('gar-kind'), status: $('gar-status'),
     progress: $('gar-progress'), bar: $('gar-bar'), progText: $('gar-prog-text'), stats: $('gar-stats'),
-    paints: $('gar-paints'), paintName: $('gar-paint-name'), action: $('gar-action'), loading: $('gar-loading'),
+    paints: $('gar-paints'), paintName: $('gar-paint-name'), paintNext: $('gar-paint-next'), action: $('gar-action'), loading: $('gar-loading'),
   };
 
   // paint swatches
@@ -61,6 +62,7 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
     b.dataset.paint = key;
     b.style.setProperty('--sw', p.hex);
     b.setAttribute('aria-label', p.name);
+    b.innerHTML = '<span class="gar-lock" aria-hidden="true"></span>';
     b.addEventListener('click', () => setPaint(key));
     el.paints.appendChild(b);
   }
@@ -80,7 +82,11 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
   let frames = null;         // tinted frame canvases for the car on show
   let framesKey = '';
   let angle = 0;
+  let vel = 0;        // rad/s left over from a flick (decays: inertia)
+  let idle = 99;      // seconds since the last drag (auto-rotate eases back in)
   let lastT = 0;
+  const refl = document.createElement('canvas'); // floor reflection buffer
+  const rc = refl.getContext('2d');
   let raf = 0;
   let drag = null;
   let showT = 0;             // for the fade/slide between cars
@@ -105,7 +111,7 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
     return atlases[id];
   }
 
-  /** Builds the 16 tinted frames for the car on show (locked cars are shown dark). */
+  /** Builds the tinted frames (one per view) for the car on show (locked cars are shown dark). */
   async function prepare() {
     const c = car();
     const isOwned = owned(c);
@@ -154,6 +160,9 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
     }
     frames = out;
     frames.meta = g;
+    // keep only this car's and its neighbours' pictures in memory (phones have little)
+    const keep = new Set([-1, 0, 1].map((o) => cars[(idx + o + cars.length) % cars.length].id));
+    for (const id of Object.keys(atlases)) if (!keep.has(id)) delete atlases[id];
     framesKey = key;
     el.loading.classList.remove('on');
     // neighbours, a moment later (never everything at once)
@@ -176,7 +185,15 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
     raf = requestAnimationFrame(draw);
     const dt = lastT ? Math.min(0.05, (t - lastT) / 1000) : 0;
     lastT = t;
-    if (!drag) angle += (dt * TAU) / SPIN_SEC;
+    if (!drag) {
+      // a flick keeps turning and slows down; then the slow showroom spin eases back in
+      angle += vel * dt;
+      vel *= Math.exp(-dt * 2.6);
+      if (Math.abs(vel) < 0.02) vel = 0;
+      idle += dt;
+      const auto = Math.min(1, Math.max(0, (idle - 1.6) / 1.4));
+      angle += (auto * dt * TAU) / SPIN_SEC;
+    }
     resize();
     const W = cv.width, H = cv.height;
     cx.clearRect(0, 0, W, H);
@@ -195,7 +212,40 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
     const slide = (1 - ease * (2 - ease)) * 28 * (W / 400) * slideDir;
     const x = (W - dw) / 2 + slide;
     const y = H * 0.66 - g.ay * scale;
+    const gy = y + g.ay * scale; // the floor line under the car (fixed: the camera never moves)
+    // showroom floor: a soft pool of light under the car, ice at the centre
+    const pool = cx.createRadialGradient(W / 2, gy, 0, W / 2, gy, dw * 0.62);
+    pool.addColorStop(0, 'rgba(111, 227, 255, 0.13)');
+    pool.addColorStop(0.45, 'rgba(29, 45, 85, 0.16)');
+    pool.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    cx.save();
+    cx.translate(W / 2, gy);
+    cx.scale(1, 0.2);
+    cx.translate(-W / 2, -gy);
+    cx.fillStyle = pool;
+    cx.fillRect(0, gy - dw * 0.62, W, dw * 1.24);
+    cx.restore();
+    // a faint reflection in the polished floor (the same view, mirrored and fading out)
+    const rh = Math.round(dh * 0.55);
+    if (refl.width !== Math.round(dw) || refl.height !== rh) { refl.width = Math.round(dw); refl.height = rh; }
+    rc.clearRect(0, 0, refl.width, rh);
+    rc.save();
+    rc.scale(1, -1);
+    rc.globalAlpha = 1;
+    rc.drawImage(frames[i0], 0, -(gy - y), dw, dh);
+    if (a > 0) { rc.globalAlpha = a; rc.drawImage(frames[i1], 0, -(gy - y), dw, dh); }
+    rc.restore();
+    rc.globalCompositeOperation = 'destination-in';
+    const fade = rc.createLinearGradient(0, 0, 0, rh);
+    fade.addColorStop(0, 'rgba(0,0,0,0.20)');
+    fade.addColorStop(0.5, 'rgba(0,0,0,0.05)');
+    fade.addColorStop(1, 'rgba(0,0,0,0)');
+    rc.fillStyle = fade;
+    rc.fillRect(0, 0, refl.width, rh);
+    rc.globalCompositeOperation = 'source-over';
     cx.globalAlpha = ease;
+    cx.drawImage(refl, x, gy);
+    // the car (its contact shadows are part of each view)
     cx.drawImage(frames[i0], x, y, dw, dh);
     if (a > 0) {
       cx.globalAlpha = ease * a;
@@ -242,10 +292,20 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
     ].map(([k, v, b]) => `<div><dt>${k}</dt><dd><i style="width:${(b * 100).toFixed(0)}%"></i></dd><span>${v}</span></div>`).join('');
     const paint = isOwned ? d.garage.paint[c.id] : c.paint;
     for (const b of el.paints.children) {
+      const k = b.dataset.paint;
+      const earned = !!d.garage.paints[k];
       b.classList.toggle('on', b.dataset.paint === paint);
+      b.classList.toggle('locked', !earned);
       b.disabled = !isOwned;
+      b.setAttribute('aria-label', earned ? paints[k].name : `${paints[k].name} · locked · ${paints[k].unlockKm} km`);
     }
-    el.paintName.textContent = isOwned ? paints[paint].name : 'PAINT UNLOCKS WITH THE CAR';
+    el.paintName.textContent = paintNote || (isOwned ? paints[paint].name : 'PAINT THIS CAR ONCE IT IS YOURS');
+    paintNote = '';
+    // progress towards the next colour on the career-distance ladder
+    const nextPaint = Object.entries(paints).find(([k]) => !d.garage.paints[k]);
+    el.paintNext.textContent = nextPaint
+      ? `NEXT PAINT: ${nextPaint[1].name.toUpperCase()} · ${km(dist)} / ${nextPaint[1].unlockKm} KM`
+      : 'EVERY PAINT UNLOCKED';
     el.action.disabled = !isOwned;
     el.action.textContent = !isOwned ? 'Locked' : selected ? 'Drive' : 'Select';
   }
@@ -263,8 +323,15 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
     show(idx + step, step);
   }
 
+  let paintNote = '';
   function setPaint(key) {
     const c = car();
+    if (!storage.paintUnlocked(key)) {
+      // a locked colour: say what it takes, change nothing
+      paintNote = `${paints[key].name.toUpperCase()} · UNLOCKS AT ${paints[key].unlockKm} KM`;
+      render();
+      return;
+    }
     if (!storage.setPaint(c.id, key)) return;
     render();
     prepare();
@@ -292,14 +359,24 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
 
   // drag the car round (touch or mouse)
   cv.addEventListener('pointerdown', (e) => {
-    drag = { x: e.clientX, a: angle, id: e.pointerId };
+    drag = { x: e.clientX, a: angle, id: e.pointerId, lx: e.clientX, lt: performance.now() };
+    vel = 0;
+    idle = 0;
     try { cv.setPointerCapture(e.pointerId); } catch (_) { /* fine */ }
   });
   cv.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    angle = drag.a - ((e.clientX - drag.x) / Math.max(1, cv.clientWidth)) * TAU * 0.9;
+    const k = (TAU * 0.9) / Math.max(1, cv.clientWidth);
+    angle = drag.a - (e.clientX - drag.x) * k;
+    const now = performance.now(), dtm = Math.max(1, now - drag.lt);
+    drag.v = (-(e.clientX - drag.lx) * k) / (dtm / 1000);  // follow the finger's speed
+    drag.lx = e.clientX; drag.lt = now;
   });
-  const endDrag = () => { drag = null; };
+  const endDrag = () => {
+    if (drag && performance.now() - drag.lt < 80) vel = Math.max(-9, Math.min(9, drag.v || 0)); // a flick spins on
+    drag = null;
+    idle = 0;
+  };
   cv.addEventListener('pointerup', endDrag);
   cv.addEventListener('pointercancel', endDrag);
 
@@ -320,6 +397,7 @@ export function createGarage({ root, storage, cars, paints, version, handlers })
         raf = requestAnimationFrame(draw);
       } else {
         frames = null; framesKey = ''; // release the tinted frames (memory)
+        for (const id of Object.keys(atlases)) delete atlases[id];
       }
     },
     browse,

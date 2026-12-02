@@ -411,6 +411,9 @@ export function createGame(assets) {
     player.laneChangeSec = car.laneChangeSec;
     g.playerCar = car;
   };
+  g.player = player;
+  // lane-change / road-edge feedback (sound, vibration) — runs only
+  player.onSteer = (dir, moved) => { if (g.mode === 'run' && g.hooks.steer) g.hooks.steer(dir, moved); };
   g.P = P;
   function runTestDodge() {
     const td = g.testDodge;
@@ -424,21 +427,6 @@ export function createGame(assets) {
       const dir = td.dir || (player.lane > 0 ? -1 : 1);
       player.steer(dir);
       g.testDodge = null;
-
-  /**
-   * Garage (Stage 2.5): drive a different car. `rec` from assets.loadPlayer;
-   * `car` from CONFIG GARAGE ({ w, l, laneChangeSec }). Only between runs.
-   */
-  g.setPlayerCar = (rec, car) => {
-    playerRec = rec;
-    P.w = car.w;
-    P.l = car.l;
-    player.laneChangeSec = car.laneChangeSec;
-    g.playerCar = car;
-  };
-  g.player = player;
-  player.onSteer = (dir, moved) => { if (g.mode === 'run' && g.hooks.steer) g.hooks.steer(dir, moved); };
-  g.P = P;
     }
   }
 

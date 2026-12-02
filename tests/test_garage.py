@@ -71,8 +71,8 @@ async def main():
         await page.screenshot(path=os.path.join(OUT, 'garage-arrow.png'))
         # paint
         await page.click('.gar-swatch[data-paint="red"]'); await page.wait_for_timeout(500)
-        check('paint: Rosso saved for the coupe, preview updated', (await D())['garage']['paint']['coupe'] == 'red' and await ev("document.querySelector('.gar-swatch.on').dataset.paint") == 'red'
-              and await ev("document.getElementById('gar-paint-name').textContent") == 'Rosso')
+        check('paint: Racing Red (earned at 10 km) saved for the coupe, preview updated', (await D())['garage']['paint']['coupe'] == 'red' and await ev("document.querySelector('.gar-swatch.on').dataset.paint") == 'red'
+              and await ev("document.getElementById('gar-paint-name').textContent") == 'Racing Red')
         # browse to a locked car (Furia: 60 km)
         await page.click('#gar-next'); await page.wait_for_timeout(300)
         check('next: Veloce (unlocked from past driving) → "Select"', await ev("document.getElementById('gar-name').textContent") == 'Veloce' and await ev("document.getElementById('gar-action').textContent") == 'Select')

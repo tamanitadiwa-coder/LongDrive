@@ -25,7 +25,7 @@
 // "Saved" is only reported after a write has been read back and verified.
 //
 // Schema history: 1 (v0.2–0.3) → 2 (v0.4, distance + garage) → 3 (v0.5.1,
-// player identity + records). Older saves are migrated in memory; the
+// player identity + records) → 4 (Stage 4, earned paints). Older saves are migrated in memory; the
 // untouched original is kept under `<key>.v<n>` before the first write.
 
 const GENERATIONS = 6;
@@ -36,13 +36,18 @@ const PREF_KEYS = ['longdrive.audio', 'longdrive.music']; // saved with each gen
 let GARAGE_DEF = null; // { cars: [{ id, paint }], paints: {…} } — set by createStorage
 
 function garageDefaults() {
-  const owned = {}, paint = {};
+  const owned = {}, paint = {}, paints = {};
+  for (const [id, p] of Object.entries(GARAGE_DEF ? GARAGE_DEF.paints : {})) paints[id] = !p.unlockKm; // only the 0 km paint (white)
   for (const c of GARAGE_DEF ? GARAGE_DEF.cars : []) {
     owned[c.id] = c.unlockKm === 0;
-    paint[c.id] = c.paint;
+    paint[c.id] = paints[c.paint] ? c.paint : firstPaint(paints);
   }
   const first = GARAGE_DEF ? GARAGE_DEF.cars[0].id : 'coupe';
-  return { selected: first, owned, paint };
+  return { selected: first, owned, paint, paints };
+}
+function firstPaint(paints) {
+  const ids = Object.keys(GARAGE_DEF ? GARAGE_DEF.paints : {});
+  return ids.find((id) => paints[id]) || ids[0] || 'white';
 }
 
 function defaults(schemaVersion) {
@@ -51,6 +56,7 @@ function defaults(schemaVersion) {
     best: 0,
     settings: {
       sound: true,
+      haptics: true,     // vibration where the device supports it (Settings → Vibration)
     },
     stats: {
       runs: 0,           // finished runs (a crash ends a run)
@@ -162,6 +168,22 @@ function migrate(saved, fromVersion) {
     if (!isPlainObject(saved.garage)) saved.garage = garageDefaults();
   }
   // v2 → v3: adds `player` and `records` (filled from defaults); nothing changes meaning.
+  if (from < 4 && isPlainObject(saved.garage) && GARAGE_DEF) {
+    // v3 → v4: paints become earned. Every colour a player is already
+    // WEARING stays unlocked (their choices are kept); the rest unlock by
+    // career distance like for everyone (done right after loading).
+    const g = saved.garage;
+    if (!isPlainObject(g.paints)) {
+      g.paints = {};
+      for (const [id, p] of Object.entries(GARAGE_DEF.paints)) if (!p.unlockKm) g.paints[id] = true;
+      const owned = isPlainObject(g.owned) ? g.owned : {};
+      const worn = isPlainObject(g.paint) ? g.paint : {};
+      for (const c of GARAGE_DEF.cars) {
+        if ((owned[c.id] || c.unlockKm === 0) && worn[c.id] in GARAGE_DEF.paints) g.paints[worn[c.id]] = true;
+      }
+      g.paintsGrandfathered = true;
+    }
+  }
   return saved;
 }
 
@@ -180,6 +202,7 @@ function mergeBest(a, b) {
   for (const k of Object.keys(a.stats)) if (typeof a.stats[k] === 'number') a.stats[k] = Math.max(a.stats[k], b.stats[k] || 0);
   for (const k of Object.keys(a.records)) a.records[k] = Math.max(a.records[k], b.records[k] || 0);
   for (const id of Object.keys(a.garage.owned)) if (b.garage.owned[id]) a.garage.owned[id] = true; // unlocks never go backwards
+  for (const id of Object.keys(a.garage.paints)) if (b.garage.paints[id]) a.garage.paints[id] = true;
   if (!a.player.handle && b.player.handle) a.player = { ...b.player }; // never lose a confirmed identity
   return a;
 }
@@ -212,8 +235,10 @@ function validate(data, maxGhostCapacity) {
     const g = data.garage;
     const first = GARAGE_DEF.cars[0].id;
     g.owned[first] = true; // the starter can never be lost
+    for (const [id, p] of Object.entries(GARAGE_DEF.paints)) if (!p.unlockKm) g.paints[id] = true; // the starting paint
     for (const car of GARAGE_DEF.cars) {
-      if (!(g.paint[car.id] in GARAGE_DEF.paints)) g.paint[car.id] = car.paint;
+      // a car can only wear an unlocked paint
+      if (!(g.paint[car.id] in GARAGE_DEF.paints) || !g.paints[g.paint[car.id]]) g.paint[car.id] = g.paints[car.paint] ? car.paint : firstPaint(g.paints);
     }
     if (!g.owned[g.selected]) g.selected = first;
   }
@@ -254,6 +279,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
   let loadError = null;
   let migratedFrom = null;
   let restoredFrom = null; // null | 'backup' | 'history'
+  let lastNewPaints = [];
   const restoredPrefs = []; // settings keys brought back from the history
   const backupKey = key + '.bak';
   const listeners = new Set();
@@ -518,19 +544,37 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
     },
 
     // ---- Garage ----
-    /** Unlocks every car whose distance threshold is met. Returns the newly unlocked ids. */
+    /**
+     * Unlocks every car AND paint whose career-distance milestone is met.
+     * Returns the newly unlocked car ids; newly unlocked paints are in
+     * `lastNewPaints` (until the next call). Unlocks are permanent.
+     */
     unlockByDistance() {
       if (!GARAGE_DEF) return [];
+      const g = data.garage;
       const fresh = [];
+      const freshPaints = [];
+      for (const [id, p] of Object.entries(GARAGE_DEF.paints)) {
+        if (!g.paints[id] && data.career.distance >= (p.unlockKm || 0) * 1000) {
+          g.paints[id] = true;
+          freshPaints.push(id);
+        }
+      }
       for (const car of GARAGE_DEF.cars) {
-        if (!data.garage.owned[car.id] && data.career.distance >= car.unlockKm * 1000) {
-          data.garage.owned[car.id] = true;
+        if (!g.owned[car.id] && data.career.distance >= car.unlockKm * 1000) {
+          g.owned[car.id] = true;
+          // a new car arrives in its factory colour if that paint is earned, otherwise white
+          g.paint[car.id] = g.paints[car.paint] ? car.paint : firstPaint(g.paints);
           fresh.push(car.id);
         }
       }
-      if (fresh.length) save();
+      lastNewPaints = freshPaints;
+      if (fresh.length || freshPaints.length) save();
       return fresh;
     },
+    /** Paint ids unlocked by the last unlockByDistance() call. */
+    get lastNewPaints() { return lastNewPaints.slice(); },
+    paintUnlocked(id) { return !!data.garage.paints[id]; },
     /** Selects an OWNED car. Returns false for a locked or unknown car. */
     selectCar(id) {
       if (!data.garage.owned[id]) return false;
@@ -540,7 +584,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
     },
     /** Sets the paint of an owned car. */
     setPaint(id, paint) {
-      if (!data.garage.owned[id] || !GARAGE_DEF || !(paint in GARAGE_DEF.paints)) return false;
+      if (!data.garage.owned[id] || !GARAGE_DEF || !(paint in GARAGE_DEF.paints) || !data.garage.paints[paint]) return false;
       data.garage.paint[id] = paint;
       save();
       return true;

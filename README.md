@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** v0.5.3: menu Play / Garage / Records / Settings, Back buttons on every screen; v0.5.2 stronger saves; v0.5.1 driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
+**Status:** v0.6.0: earned paints, improved showroom, vibration, Ghost restart checks; v0.5.3: menu Play / Garage / Records / Settings, Back buttons on every screen; v0.5.2 stronger saves; v0.5.1 driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 
@@ -98,6 +98,20 @@ A good run is roughly 2–4 km, so the final car is a long-term goal. **Balance:
 - **Turntables:** `assets/garage/*.webp` are about 1.1 MB for all five, about 200–230 KB each. The game loads only the car on show, and its neighbours a moment later.
 - **Gameplay sprites:** about 20 KB each.
 - **Offline:** everything is cached for offline play when the app is installed. Regenerate with `python tools/render-vehicles.py --garage`.
+
+## Paints, showroom and vibration (v0.6.0)
+
+- **Paints are earned** by career distance (configurable in `js/config.js`
+  `GARAGE.paints`): Arctic White 0 km · Ice Blue 5 · Racing Red 10 ·
+  Midnight Black 15 · Graphite 25 · Silver 30 · Electric Violet 45 ·
+  Midnight Blue 70 · Neon Lime 85 · Championship Gold 180. Cars stay at
+  20 / 60 / 120 / 250 km. Existing players keep every colour they wear.
+- **Showroom:** an improved image turntable (24 rendered views, one every
+  15°) — not real-time 3D. Tyre contact shadows, a floor light pool and a
+  faint floor reflection; drag with flick inertia, auto-rotate resumes.
+- **Vibration** (Settings → Vibration): controller rumble where the browser
+  supports it, phone vibration on Android browsers. iPhone browsers have no
+  vibration API, so iPhones never vibrate (sound and visuals carry it).
 
 ## Driver names (v0.5.1)
 

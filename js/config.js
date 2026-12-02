@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.5.3',
+  version: '0.6.0',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -69,7 +69,7 @@ export const CONFIG = Object.freeze({
 
   storage: Object.freeze({
     key: 'longdrive.save',
-    schemaVersion: 3,    // 3 = v0.5.3: player identity + records; 2 = Stage 2.5: distance + garage (old saves are migrated)
+    schemaVersion: 4,    // 4 = Stage 4: earned paints; 3 = v0.5.1: player identity + records; 2 = Stage 2.5: distance + garage (old saves are migrated)
   }),
 
   // Camera and road geometry (matches the reference composition).
@@ -175,28 +175,34 @@ export const PAINT = Object.freeze({
 });
 
 // Garage (Stage 2.5): the player's collection. Original designs — no brands.
-// Cars unlock by CUMULATIVE distance driven across all finished runs
-// (career.distance, metres). Tune the thresholds here after play-testing.
+// Cars unlock by CUMULATIVE distance driven (career.distance, metres): every
+// finished run, plus the distance of runs left from the pause menu (v0.5.1). Tune the thresholds here after play-testing.
 // Collision sizes and lane-change times differ by only a few percent:
 // speed and difficulty are the same for every car.
 export const GARAGE = Object.freeze({
   cars: Object.freeze([
     Object.freeze({ id: 'coupe', name: 'Arrow', kind: 'Sports coupe', sprite: 'player', w: 1.74, l: 4.56, laneChangeSec: 0.17, unlockKm: 0, paint: 'white' }),
     Object.freeze({ id: 'veloce', name: 'Veloce', kind: 'Mid-engine supercar', sprite: 'veloce', w: 1.78, l: 4.58, laneChangeSec: 0.165, unlockKm: 20, paint: 'red' }),
-    Object.freeze({ id: 'furia', name: 'Furia', kind: 'Wedge supercar', sprite: 'furia', w: 1.80, l: 4.52, laneChangeSec: 0.16, unlockKm: 60, paint: 'volt' }),
+    Object.freeze({ id: 'furia', name: 'Furia', kind: 'Wedge supercar', sprite: 'furia', w: 1.80, l: 4.52, laneChangeSec: 0.16, unlockKm: 60, paint: 'violet' }),
     Object.freeze({ id: 'atlas', name: 'Atlas', kind: 'Performance SUV', sprite: 'atlas', w: 1.78, l: 4.70, laneChangeSec: 0.17, unlockKm: 120, paint: 'midnight' }),
     Object.freeze({ id: 'kestrel', name: 'Kestrel GT', kind: 'Rear-engine GT', sprite: 'kestrel', w: 1.76, l: 4.50, laneChangeSec: 0.165, unlockKm: 250, paint: 'silver' }),
   ]),
-  // A small premium palette (any car can wear any of these).
+  // Paints are EARNED (Stage 4): new players start with Arctic White only;
+  // each colour unlocks at a career distance (km) and stays unlocked forever.
+  // Any unlocked paint fits any owned car. Order = the order of the ladder.
+  // Evidence for the spacing: a decent run covers ~3–5 km (≈100 s at speed),
+  // so the first colours come every 1–2 runs, later ones every few runs.
   paints: Object.freeze({
-    white: Object.freeze({ name: 'Arctic White', hex: '#eceff2' }),
-    silver: Object.freeze({ name: 'Ice Silver', hex: '#b6c0c8' }),
-    graphite: Object.freeze({ name: 'Graphite', hex: '#3b3f45' }),
-    black: Object.freeze({ name: 'Obsidian', hex: '#131518' }),
-    midnight: Object.freeze({ name: 'Midnight Blue', hex: '#1d2d55' }),
-    glacier: Object.freeze({ name: 'Glacier', hex: '#5fb4d4' }),
-    red: Object.freeze({ name: 'Rosso', hex: '#b5121b' }),
-    volt: Object.freeze({ name: 'Volt', hex: '#b9e21a' }),
+    white: Object.freeze({ name: 'Arctic White', hex: '#eceff2', unlockKm: 0 }),
+    glacier: Object.freeze({ name: 'Ice Blue', hex: '#5fb4d4', unlockKm: 5 }),
+    red: Object.freeze({ name: 'Racing Red', hex: '#b5121b', unlockKm: 10 }),
+    black: Object.freeze({ name: 'Midnight Black', hex: '#131518', unlockKm: 15 }),
+    graphite: Object.freeze({ name: 'Graphite', hex: '#3b3f45', unlockKm: 25 }),
+    silver: Object.freeze({ name: 'Silver', hex: '#b6c0c8', unlockKm: 30 }),
+    violet: Object.freeze({ name: 'Electric Violet', hex: '#7a3cf0', unlockKm: 45 }),
+    midnight: Object.freeze({ name: 'Midnight Blue', hex: '#1d2d55', unlockKm: 70 }),
+    volt: Object.freeze({ name: 'Neon Lime', hex: '#b9e21a', unlockKm: 85 }),
+    gold: Object.freeze({ name: 'Championship Gold', hex: '#c9a43a', unlockKm: 180 }),
   }),
   // Existing saves (v1) never recorded distance. Their past runs are credited
   // with an estimate: career score minus this many points per near miss

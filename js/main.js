@@ -20,6 +20,7 @@ import { createGarage } from './ui/garage.js';
 import { createIdentity } from './core/identity.js';
 import { createWelcome } from './ui/welcome.js';
 import { createInstallHelp } from './ui/install.js';
+import { createHaptics } from './core/haptics.js';
 import { capacityFor, nextUnlock } from './game/progression.js';
 
 const stage = document.getElementById('stage');
@@ -35,6 +36,13 @@ const audio = createAudio({ version: CONFIG.version, music: CONFIG.music, mix: C
 const isLocalHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const ONLINE = { ...CONFIG.online, handleApi: (isLocalHost && window.__LONGDRIVE_HANDLE_API__) || CONFIG.online.handleApi };
 const identity = createIdentity({ storage, cfg: ONLINE });
+// Vibration: controller rumble / Android phone vibration where the browser has it (never on iPhone Safari).
+const haptics = createHaptics({
+  getPad: () => {
+    try { return pad && pad.info.connected && pad.info.index >= 0 ? navigator.getGamepads()[pad.info.index] : null; } catch (_) { return null; }
+  },
+  isEnabled: () => storage.data.settings.haptics !== false,
+});
 
 let game = null; // created once the art is ready
 let swStatus = 'pending';
@@ -53,6 +61,11 @@ const hud = createHud(document.getElementById('ui'), {
   onSfxOn: () => { audio.setSfxOn(!audio.settings.sfxOn); hud.setSound(audio.settings); },
   onSkip: () => { audio.music.skip(); refreshNowPlaying(); },
   onMute: () => { audio.toggleMute(); hud.setSound(audio.settings); },
+  onHaptics: () => {
+    storage.setSetting('haptics', storage.data.settings.haptics === false);
+    hud.setHaptics(storage.data.settings.haptics, haptics.support());
+    if (storage.data.settings.haptics) haptics.fire('near'); // a short sample, where supported
+  },
   onUi: (kind) => audio.ui(kind || 'select'),
   onSoundPanel: (open) => {
     input.lanes.clear();
@@ -217,6 +230,7 @@ storage.onStatus((st) => {
 });
 let diagTimer = 0;
 hud.setSound(audio.settings);
+hud.setHaptics(storage.data.settings.haptics !== false, haptics.support());
 // Soundtrack: one player for the whole session (js/core/music.js). It starts on
 // the first permitted tap and is never restarted by screens, runs or crashes.
 let shownSong = null;
@@ -317,10 +331,13 @@ const pad = createGamepad({
   onConnect: () => {
     hud.setController(true);
     hud.toast('Controller connected · ✕ / A = Ghost');
+    hud.setHaptics(storage.data.settings.haptics !== false, haptics.support());
   },
   onDisconnect: () => {
     hud.setController(false);
     hud.toast('Controller disconnected');
+    haptics.stop();
+    hud.setHaptics(storage.data.settings.haptics !== false, haptics.support());
     // Losing the controller mid-run pauses, like leaving the app.
     if (game && state.is(STATES.PLAYING) && game.mode === 'run') state.go(STATES.PAUSED);
   },
@@ -465,7 +482,8 @@ state.onChange((next, prev) => {
   // the engine, leaving a run without a crash stops every game sound.
   if (next === STATES.PLAYING && prev === STATES.PAUSED) audio.resume();
   else if (next === STATES.PLAYING) { audio.ui('start'); audio.runStart(); }
-  if (next === STATES.PAUSED) audio.pause();
+  if (next === STATES.PAUSED) { audio.pause(); haptics.stop(); }
+  if (next === STATES.READY) haptics.stop();
   if (next === STATES.READY && prev === STATES.PAUSED) audio.stopRun();
   if (next === STATES.GAME_OVER) hud.setSaveLine(storage.status.state === 'saved' && Date.now() - storage.status.lastSaved > 5000 ? '' : storage.status.state);
   if (next === STATES.READY) { refreshPlayer(); hud.setInstallButton(install.worthShowing); setTimeout(showMenuIfReady, 0); }
@@ -487,8 +505,11 @@ function onGameOver(result) {
   const cap = syncCapacity();
   const unlocked = !rec.duplicate && cap > prevCap;
   const newCars = storage.unlockByDistance().map((id) => carById(id).name);
-  lastResult = { ...result, isNew: rec.isBest, duplicate: rec.duplicate, capacity: cap, unlocked, newCars };
-  hud.gameOver(result, Math.max(prevBest, storage.data.best), rec.isBest, { unlocked, capacity: cap, line: careerLine(cap), newCars });
+  const newPaints = storage.lastNewPaints.map((id) => GARAGE.paints[id].name);
+  lastResult = { ...result, isNew: rec.isBest, duplicate: rec.duplicate, capacity: cap, unlocked, newCars, newPaints };
+  hud.gameOver(result, Math.max(prevBest, storage.data.best), rec.isBest, { unlocked, capacity: cap, line: careerLine(cap), newCars, newPaints });
+  haptics.fire('over');
+  if (newCars.length || newPaints.length) setTimeout(() => haptics.fire('unlock'), 700);
   hud.setCareer(careerLine(cap));
   state.go(STATES.GAME_OVER);
 }
@@ -553,7 +574,7 @@ const debug = isDebugEnabled()
   : null;
 
 if (debug) {
-  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, identity, welcome, install, get game() { return game; }, get lastResult() { return lastResult; } };
+  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, identity, welcome, install, haptics, get game() { return game; }, get lastResult() { return lastResult; } };
 }
 
 // ---------- Lifecycle ----------
@@ -656,10 +677,12 @@ async function boot() {
       else if (what === 'full') hud.popup(0, x, y, 'GHOST FULL');
       if (what === 'energy' || what === 'charge' || what === 'full') hud.ghostEvent(what);
       audio.ghost(what, game.ghost.energy);
+      if (what === 'start') haptics.fire('ghost');
+      else if (what === 'charge') haptics.fire('charge');
     };
-    game.hooks.crash = () => audio.crash();
+    game.hooks.crash = () => { audio.crash(); haptics.fire('crash'); };
     game.hooks.pass = (dLat, rel) => audio.pass(dLat, rel);
-    game.hooks.steer = (dir, moved) => audio.steer(dir, moved);
+    game.hooks.steer = (dir, moved) => { audio.steer(dir, moved); haptics.fire(moved ? 'lane' : 'bump'); };
 
     hud.setCareer(careerLine(syncCapacity()));
     game.hooks.nearMiss = (points, combo, lat) => {
@@ -667,6 +690,7 @@ async function boot() {
       const side = lat < game.player.lat ? -1 : 1;
       hud.popup(points, v.x(game.player.lat, 0), v.Yp - v.H * 0.21, `NEAR MISS +${points}`, 'lime');
       audio.nearMiss(combo, side);
+      haptics.fire('near');
     };
     game.resize(renderer.ctx, renderer.view.width, renderer.view.height);
     renderer.onResize((v) => game.resize(renderer.ctx, v.width, v.height));

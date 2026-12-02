@@ -1114,7 +1114,7 @@ input[type='range'].pad-focus {
   top: 58%;
   height: 22%;
   border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 50%, rgba(111, 227, 255, 0.16), rgba(40, 80, 160, 0.08) 45%, rgba(0, 0, 0, 0) 70%);
+  background: radial-gradient(ellipse at 50% 50%, rgba(111, 227, 255, 0.06), rgba(29, 45, 85, 0.10) 45%, rgba(0, 0, 0, 0) 70%);
   border-bottom: 1px solid rgba(111, 227, 255, 0.0);
 }
 #gar-canvas {
@@ -1552,3 +1552,33 @@ input[type='range'].pad-focus {
 html.dev .snd-tests.dev-only { display: grid !important; }
 html.dev .dev-only:not(.snd-tests) { display: block !important; }
 .scr-head { background: rgba(0, 0, 0, 0.96); box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06); }
+
+/* ---- Stage 4: earned paints ---- */
+.gar-swatch { position: relative; }
+.gar-swatch.locked { background: linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)), var(--sw); filter: saturate(0.25) brightness(0.45); }
+.gar-lock { display: none; }
+.gar-swatch.locked .gar-lock {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 7px;
+  transform: translate(-50%, -20%);
+  border-radius: 1.5px;
+  background: rgba(255, 255, 255, 0.9);
+}
+.gar-swatch.locked .gar-lock::before {
+  content: '';
+  position: absolute;
+  left: 1.5px;
+  top: -5px;
+  width: 6px;
+  height: 6px;
+  box-sizing: border-box;
+  border: 1.6px solid rgba(255, 255, 255, 0.9);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+}
+.gar-paint-next { margin: -2px 0 0; font-size: 9px; letter-spacing: 0.2em; color: rgba(111, 227, 255, 0.8); }
+.set-haptics { width: min(300px, 86vw); min-width: 0; }

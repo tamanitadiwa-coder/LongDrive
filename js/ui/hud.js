@@ -142,6 +142,8 @@ export function createHud(root, handlers) {
         <button class="btn ghost small" id="snd-sfxon" type="button" aria-pressed="true">Effects on</button>
         <button class="btn ghost small" id="snd-mute" type="button" aria-pressed="false">Mute all</button>
       </div>
+      <button class="btn ghost small set-haptics" id="set-haptics" type="button" aria-pressed="true">Vibration on</button>
+      <p class="snd-note" id="haptics-note"></p>
       <button class="btn ghost small set-install" id="menu-install" type="button">Save LongDrive</button>
       <p class="eyebrow snd-check">CONTROLS</p>
       <dl class="ctl-help">
@@ -256,6 +258,7 @@ export function createHud(root, handlers) {
   }
   el.mute.addEventListener('click', () => handlers.onMute());
   el.sfxOn.addEventListener('click', () => handlers.onSfxOn());
+  $('set-haptics').addEventListener('click', () => handlers.onHaptics && handlers.onHaptics());
   el.npOnOff.addEventListener('click', () => handlers.onMusicOn());
   el.npSkip.addEventListener('click', () => handlers.onSkip());
   const chips = [...root.querySelectorAll('[data-np]')];
@@ -268,7 +271,7 @@ export function createHud(root, handlers) {
     const b = e.target.closest('button');
     if (!b || b.dataset.test || b.hasAttribute('data-np-skip') || b === el.npSkip || !handlers.onUi) return;
     const kind = b.id === 'snd-done' || b.id === 'btn-menu-over' || b.hasAttribute('data-back') ? 'back'
-      : b === el.npOnOff || b === el.sfxOn || b === el.mute ? 'toggle'
+      : b === el.npOnOff || b === el.sfxOn || b === el.mute || b.id === 'set-haptics' ? 'toggle'
       : b.id === 'menu-settings' || b.id === 'menu-records' || b.id === 'btn-sound-pause' || b.id === 'hud-sound' ? 'open'
       : b.id === 'menu-play' || b.id === 'btn-restart' || b.id === 'btn-restart-pause' || b.id === 'btn-resume' ? null : 'select';
     if (kind) handlers.onUi(kind);
@@ -538,6 +541,16 @@ export function createHud(root, handlers) {
       root.classList.toggle('muted', st.muted);
       root.classList.toggle('music-off', !st.musicOn);
     },
+    /** Vibration switch + an honest line about what this device can do. */
+    setHaptics(on, sup) {
+      const b = root.querySelector('#set-haptics');
+      b.textContent = on ? 'Vibration on' : 'Vibration off';
+      b.setAttribute('aria-pressed', String(on));
+      b.classList.toggle('off', !on);
+      root.querySelector('#haptics-note').textContent = sup.pad ? 'Your controller can rumble.'
+        : sup.phone ? 'This phone can vibrate.'
+        : 'This device has no vibration the game can use (iPhone browsers don’t allow it). A controller that supports rumble will vibrate.';
+    },
     /** Now playing: title, progress, next song (panel + the small chips). */
     setNowPlaying(np) {
       const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -565,6 +578,7 @@ export function createHud(root, handlers) {
     gameOver(result, best, isNew, career) {
       const lines = [];
       if (career && career.newCars && career.newCars.length) lines.push(`NEW CAR UNLOCKED · ${career.newCars.join(' · ').toUpperCase()}`);
+      if (career && career.newPaints && career.newPaints.length) lines.push(`NEW PAINT · ${career.newPaints.join(' · ').toUpperCase()}`);
       if (career && career.unlocked) lines.push(`GHOST STORAGE UPGRADED · ${career.capacity}`);
       el.overUnlock.textContent = lines.join('  ·  ');
       show(el.overUnlock, lines.length > 0);

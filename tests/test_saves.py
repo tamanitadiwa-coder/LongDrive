@@ -179,7 +179,7 @@ async def main():
         await pg.goto(BASE + '?debug=1&seed=4'); await pg.wait_for_timeout(2200)
         await e6("""(() => { const s = LongDrive.storage;
           s.recordRun(4200, { runId: 'big-1', distance: 21000, nearMisses: 9, bestCombo: 4 });
-          s.unlockByDistance(); s.selectCar('veloce'); s.setPaint('veloce', 'glacier'); s.setPaint('coupe', 'graphite');
+          s.unlockByDistance(); s.selectCar('veloce'); s.setPaint('veloce', 'glacier'); s.setPaint('coupe', 'black');
           s.raiseGhostCapacity(2, 3);
           LongDrive.audio.setVolume('music', 0.6); LongDrive.audio.setVolume('engine', 0.4); LongDrive.audio.setMusicOn(false); LongDrive.audio.setSfxOn(true); })()""")
         await e6('LongDrive.storage.flush()')
@@ -193,7 +193,7 @@ async def main():
         ga = await e6('LongDrive.audio.settings')
         check('browser reopened: driver, distance, unlocked car, selected car, paints, best, records, runs, Ghost storage all intact',
               got['player']['handle'] == want['player']['handle'] and got['career']['distance'] == want['career']['distance'] and got['garage']['owned']['veloce']
-              and got['garage']['selected'] == 'veloce' and got['garage']['paint']['veloce'] == 'glacier' and got['garage']['paint']['coupe'] == 'graphite'
+              and got['garage']['selected'] == 'veloce' and got['garage']['paint']['veloce'] == 'glacier' and got['garage']['paint']['coupe'] == 'black'
               and got['best'] == want['best'] and got['records'] == want['records'] and got['stats']['runs'] == want['stats']['runs'] and got['career']['ghostCapacity'] == want['career']['ghostCapacity'])
         check('…sound settings intact (volumes, music off)', ga['music'] == 0.6 and ga['engine'] == 0.4 and ga['musicOn'] is False and ga['sfxOn'] is True)
         check('…not asked for a name again', not await e6("document.getElementById('scr-welcome').classList.contains('on')"))

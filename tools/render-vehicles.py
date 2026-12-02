@@ -790,7 +790,7 @@ def render(name):
 
 # ---------------------------------------------------------------- garage turntable
 GARAGE = {'coupe': 'player', 'veloce': 'veloce', 'furia': 'furia', 'atlas': 'atlas', 'kestrel': 'kestrel'}
-TT_FRAMES, TT_COLS, TT_ELEV, TT_PPM, TT_SS = 16, 4, 14.0, 76, 2
+TT_FRAMES, TT_COLS, TT_ELEV, TT_PPM, TT_SS = 24, 6, 14.0, 76, 2   # 24 views = one every 15°
 
 
 def rot_z(P, a):
@@ -802,12 +802,22 @@ def rot_z(P, a):
 
 
 def render_turntable(gid):
-    """16 views around the car at a low showroom angle → one WebP atlas:
+    """24 views around the car at a low showroom angle → one WebP atlas:
     rows of frames, three layers stacked (base / clear coat / paint mask),
     with a soft floor shadow baked into the base layer."""
     name = GARAGE[gid]
     sp = SPECS[name]
     (tris, norms, parts), prof = build_vehicle(name)
+    # where the four tyres touch the floor (car space): the lowest tyre
+    # vertices, grouped by corner — used for contact shadows
+    tv = tris[parts == P_TYRE].reshape(-1, 3)
+    low = tv[tv[:, 2] < tv[:, 2].min() + 0.03]
+    contacts = []
+    for sx_ in (-1, 1):
+        for sy_ in (-1, 1):
+            q = low[(np.sign(low[:, 0]) == sx_) & (np.sign(low[:, 1]) == sy_)]
+            if len(q):
+                contacts.append((q[:, 0].mean(), q[:, 1].mean()))
     set_camera(TT_ELEV)
     yaws = [math.radians(-125) + 2 * math.pi * k / TT_FRAMES for k in range(TT_FRAMES)]
     # frame bounds that fit every angle (shadow included), centred on the car
@@ -839,8 +849,13 @@ def render_turntable(gid):
         lx = gx * c_ - gy * s_; ly = gx * s_ + gy * c_   # back into car space
         hw = np.interp(lx / sp['L'] + 0.5, prof['s'], prof['hw'], left=0, right=0)
         foot = (np.abs(ly) < hw + 0.04).astype(float)
-        soft = blur(foot, 0.22 * ppm) * 0.75 + blur(foot, 0.06 * ppm) * 0.35
-        sh = np.clip(soft, 0, 0.92) * (1 - cov)
+        soft = blur(foot, 0.22 * ppm) * 0.62 + blur(foot, 0.06 * ppm) * 0.42   # ambient occlusion under the body
+        # contact shadows: dark, tight patches where each tyre meets the floor
+        contact = np.zeros_like(soft)
+        for (cx_, cy_) in contacts:
+            d2 = (lx - cx_) ** 2 / 0.24 ** 2 + (ly - cy_) ** 2 / 0.13 ** 2   # tyre patch: long and narrow
+            contact += np.exp(-d2) * 0.95 + np.exp(-d2 / 6.0) * 0.22
+        sh = np.clip(np.maximum(soft, contact), 0, 0.96) * (1 - cov)
         base = base * cov[..., None]
         A = cov + sh                          # base layer alpha: car + shadow (black)
         spec_rgb = spec_c * spec_a[..., None]
