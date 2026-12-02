@@ -185,6 +185,30 @@ import { checksum } from '../js/core/storage.js';
   check('storage back: next save verified → "saved"', states.at(-1) === 'saved', states.join(','));
 }
 
+// ---------- 6. Stage 2: run checkpoints, revision counter ----------
+{
+  const m = shim();
+  const s = open();
+  const rev0 = s.data.meta.rev;
+  s.recordRun(100, { runId: 'r-1', distance: 500 });
+  check('every save bumps the revision and time (for a future cloud sync)', s.data.meta.rev > rev0 && s.data.meta.savedAt > 0);
+  const d0 = s.data.career.distance;
+  check('checkpoint of a run in progress is saved', s.checkpointRun('r-2', 1234) && open().data.career.openRun === 'r-2|1234');
+  s.checkpointRun('r-2', 2100);
+  // the phone closes the game here — next launch:
+  const s2 = open();
+  const got = s2.settleInterruptedRun();
+  check('next launch: interrupted run’s distance credited (not a finished run, no score)', got === 2100 && s2.data.career.distance === d0 + 2100
+    && s2.data.stats.runs === 1 && s2.data.stats.abandoned === 1 && s2.data.career.openRun === '');
+  check('…only once', open().settleInterruptedRun() === 0 && open().data.career.distance === d0 + 2100);
+  const s3 = open();
+  s3.checkpointRun('r-3', 900);
+  s3.recordRun(50, { runId: 'r-3', distance: 950 });
+  check('a run that finished normally clears its checkpoint (no double credit)', open().settleInterruptedRun() === 0 && open().data.career.distance === d0 + 2100 + 950);
+  check('a checkpoint for an already-recorded run is refused', !open().checkpointRun('r-3', 5000));
+  void m;
+}
+
 const bad = results.filter((r) => !r).length;
 console.log(`\n${results.length - bad}/${results.length} passed`);
 process.exit(bad ? 1 : 0);

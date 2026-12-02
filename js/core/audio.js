@@ -621,6 +621,14 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
       if (!settings.sfxOn) { stopOneShots(0.05, false); }
     },
     setMuted(m) { settings.muted = !!m; applyVolumes(0.03); saveSettings(); },
+    /** Settings were restored from the save history: apply them now. */
+    reloadSettings() {
+      const fresh = readAudioSettings(mix);
+      delete fresh.migratedFrom;
+      Object.assign(settings, fresh);
+      applyVolumes(0.05);
+      if (music.state.on !== settings.musicOn) music.setOn(settings.musicOn);
+    },
     toggleMute() { a.setMuted(!settings.muted); return settings.muted; },
     // Back-compat for older callers/tests.
     setSfx(v) { for (const c of ['engine', 'road', 'fx', 'ui']) settings[c] = Math.min(1, Math.max(0, +v || 0)); applyVolumes(); saveSettings(); },
@@ -762,7 +770,7 @@ export function createAudio({ version, base = 'assets/audio/', music: musicCfg, 
 function noopApi(settings) {
   const f = () => {};
   return {
-    unlock: f, play: () => false, setSfx: f, setMusic: f, setMuted: f, toggleMute: () => false,
+    unlock: f, play: () => false, setSfx: f, setMusic: f, setMuted: f, reloadSettings: f, toggleMute: () => false,
     setVolume: f, setMusicOn: f, setSfxOn: f, channels: CHANNELS, menuMood: f, steer: f,
     music: { start: f, skip: () => false, now: () => ({ on: false, title: '', next: '', pos: 0, dur: 0, playing: false, blocked: 'no Web Audio' }), mood: f, duck: f, debug: () => ({}), tracks: [] },
     runStart: f, engine: f, crash: f, gameOver: f, pause: f, resume: f,

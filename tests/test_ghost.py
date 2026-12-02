@@ -168,7 +168,9 @@ async def main():
         check('tampered save (storage 9) is clamped to 3 on load', await ev('LongDrive.storage.data.career.ghostCapacity') == 3)
         await page.keyboard.press('Space'); await page.wait_for_timeout(150)
         check('and the run still starts with 0 charges', await ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.capacity]') == [0, 3])
-        await ev("localStorage.removeItem('longdrive.save')"); await page.reload(); await page.wait_for_timeout(1500)
+        # close the game first (leaving mid-run checkpoints the run, which rewrites the main copy)
+        await page.goto(_BASE + 'manifest.webmanifest'); await page.wait_for_timeout(300)
+        await ev("localStorage.removeItem('longdrive.save')"); await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(1500)
         check('main save deleted → storage restored from the backup copy', await ev('LongDrive.storage.data.career.ghostCapacity') == 3 and await ev('LongDrive.storage.restoredFromBackup'))
         # a different (older) player on a clean device: clear the quick copies AND the save history
         await ev("localStorage.clear(); new Promise(r => { const q = indexedDB.deleteDatabase('longdrive'); q.onsuccess = q.onerror = q.onblocked = () => r(0); })")

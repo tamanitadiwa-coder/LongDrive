@@ -69,6 +69,7 @@ function defaults(schemaVersion) {
       lastLeftId: '',    // id of the last abandoned run credited (duplicate guard)
       distance: 0,       // metres driven (finished + abandoned runs) — garage unlocks
       distanceEstimated: false, // true if older runs were credited by estimate (migration)
+      openRun: '',       // checkpoint of a run in progress: "<runId>|<metres>" (cleared when the run ends)
     },
     garage: garageDefaults(),
     player: {
@@ -79,6 +80,10 @@ function defaults(schemaVersion) {
       token: '',         // proof of ownership for renames (online registry); this device only
       since: 0,          // when the current handle was confirmed
       previous: '',      // last handle before a change
+    },
+    meta: {
+      rev: 0,            // +1 on every save — lets a future cloud sync tell which copy is newer
+      savedAt: 0,        // time of the last save (ms)
     },
   };
 }
@@ -170,6 +175,8 @@ function mergeBest(a, b) {
   }
   a.career.ghostCapacity = Math.max(a.career.ghostCapacity, b.career.ghostCapacity);
   a.career.distance = Math.max(a.career.distance, b.career.distance);
+  if (!a.career.openRun && b.career.openRun && b.career.openRun.split('|')[0] !== a.career.lastRunId && b.career.openRun.split('|')[0] !== a.career.lastLeftId) a.career.openRun = b.career.openRun;
+  a.meta.rev = Math.max(a.meta.rev, b.meta.rev);
   for (const k of Object.keys(a.stats)) if (typeof a.stats[k] === 'number') a.stats[k] = Math.max(a.stats[k], b.stats[k] || 0);
   for (const k of Object.keys(a.records)) a.records[k] = Math.max(a.records[k], b.records[k] || 0);
   for (const id of Object.keys(a.garage.owned)) if (b.garage.owned[id]) a.garage.owned[id] = true; // unlocks never go backwards
@@ -247,6 +254,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
   let loadError = null;
   let migratedFrom = null;
   let restoredFrom = null; // null | 'backup' | 'history'
+  const restoredPrefs = []; // settings keys brought back from the history
   const backupKey = key + '.bak';
   const listeners = new Set();
   const status = { state: 'idle', lastSaved: 0, lastError: '', failures: 0, idb: 'opening', generations: 0, verifiedWrites: 0 };
@@ -336,6 +344,8 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
   let seq = 0;
   function save() {
     const mine = ++seq;
+    data.meta.rev += 1;
+    data.meta.savedAt = Date.now();
     emit('saving');
     const text = seal(data);
     const localOk = writeLocal(text);
@@ -367,12 +377,22 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
       status.generations = all.length;
       status.idb = 'ok';
       let bestCopy = null;
+      let prefsFrom = null;
       for (const r of all.sort((x, y) => y.gen - x.gen)) {
         try {
           if (r.sum !== checksum(r.text)) continue;          // torn record: skip
           const d = parseSave(r.text, schemaVersion);
           if (!bestCopy || progressOf(d) > progressOf(bestCopy)) bestCopy = d;
+          if (!prefsFrom && r.prefs && Object.keys(r.prefs).length) prefsFrom = r.prefs; // newest valid settings
         } catch (_) { /* skip damaged generation */ }
+      }
+      // Sound / music settings lost with the quick copies come back too.
+      if (prefsFrom && available) {
+        for (const k of PREF_KEYS) {
+          try {
+            if (localStorage.getItem(k) === null && typeof prefsFrom[k] === 'string') { localStorage.setItem(k, prefsFrom[k]); restoredPrefs.push(k); }
+          } catch (_) {}
+        }
       }
       if (bestCopy) {
         const before = progressOf(data);
@@ -401,6 +421,8 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
     /** 'backup' | 'history' | null — where progress was recovered from this launch. */
     get restoredFrom() { return restoredFrom; },
     get restoredFromBackup() { return !!restoredFrom; },
+    /** Settings keys (sound, music) restored from the save history this launch. */
+    get restoredPrefs() { return restoredPrefs.slice(); },
     /** Schema version the save was migrated from this launch (null if none). */
     get migratedFrom() { return migratedFrom; },
     /** Read-only view for display. Change data through the methods below. */
@@ -423,6 +445,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
         return { isBest: false, duplicate: true };
       }
       data.stats.runs += 1;
+      data.career.openRun = '';
       if (Number.isFinite(score) && score > 0) data.career.score += Math.floor(score);
       if (extra && extra.runId) data.career.lastRunId = String(extra.runId);
       if (extra) {
@@ -450,10 +473,39 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
     recordAbandoned(extra) {
       if (!extra || !extra.runId || extra.runId === data.career.lastLeftId || extra.runId === data.career.lastRunId) return false;
       data.career.lastLeftId = String(extra.runId);
+      data.career.openRun = '';
       data.stats.abandoned += 1;
       if (Number.isFinite(extra.distance) && extra.distance > 0) data.career.distance += Math.floor(extra.distance);
       save();
       return true;
+    },
+
+    /**
+     * Checkpoint a run in progress (called every few seconds of driving and
+     * whenever the app goes to the background). If the phone closes the game
+     * before the run ends, its distance is credited next launch — never its
+     * score, and never twice.
+     */
+    checkpointRun(runId, distance) {
+      if (!runId || runId === data.career.lastRunId || runId === data.career.lastLeftId) return false;
+      const next = `${runId}|${Math.max(0, Math.floor(distance) || 0)}`;
+      if (next === data.career.openRun) return true;
+      data.career.openRun = next;
+      return save();
+    },
+    /** Next launch: credit an interrupted run's distance. Returns metres credited (0 if none). */
+    settleInterruptedRun() {
+      const open = data.career.openRun;
+      if (!open) return 0;
+      const [id, m] = open.split('|');
+      data.career.openRun = '';
+      if (!id || id === data.career.lastRunId || id === data.career.lastLeftId) { save(); return 0; }
+      const metres = Math.max(0, Math.floor(Number(m)) || 0);
+      data.career.lastLeftId = id;
+      data.stats.abandoned += 1;
+      data.career.distance += metres;
+      save();
+      return metres;
     },
 
     /** Raises the unlocked Ghost capacity (never lowers it). Returns true if it changed. */

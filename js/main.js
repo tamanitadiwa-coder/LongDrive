@@ -88,8 +88,22 @@ const welcome = createWelcome(document.getElementById('ui'), {
 function refreshPlayer() { hud.setPlayer(identity.player.handle, identity.describe()); }
 refreshPlayer();
 /** The menu stays covered until the player has a name. */
+let unreadableNotice = false;
 function showMenuIfReady() {
   if (!game || splashOpen || !state.is(STATES.READY)) return;
+  if (unreadableNotice && !hud.confirmOpen) {
+    // Saved progress existed but no copy could be read: say so clearly, once.
+    unreadableNotice = false;
+    hud.ask({
+      title: 'Saved progress couldn’t be read',
+      text: 'A copy has been kept on this device and nothing was overwritten. If you exported your progress before, restore that file now.',
+      yes: 'Restore a file', no: 'Continue',
+    }, (yes) => {
+      if (yes) document.getElementById('pg-file').click();
+      setTimeout(showMenuIfReady, 0);
+    });
+    return;
+  }
   // automated tests of OTHER features skip the name screen (localhost only)
   if (identity.needsHandle && isLocalHost && window.__LONGDRIVE_TEST_PLAYER__) { identity.keepPending(window.__LONGDRIVE_TEST_PLAYER__); refreshPlayer(); return; }
   if (identity.needsHandle && !welcome.isOpen) welcome.open('first');
@@ -520,10 +534,24 @@ if (debug) {
 
 // ---------- Lifecycle ----------
 
+// Checkpoint a run in progress, so a phone that closes the game in the
+// background doesn't lose the distance driven (credited next launch).
+let lastCheckpoint = { t: 0, m: -1 };
+function checkpointRun(force) {
+  if (!game || game.mode !== 'run' || !game.runStamp || !(state.is(STATES.PLAYING) || state.is(STATES.PAUSED))) return;
+  const m = Math.floor(game.dist - game.runStartDist);
+  const now = performance.now();
+  if (!force && (now - lastCheckpoint.t < 15000 || m - lastCheckpoint.m < 100)) return;
+  lastCheckpoint = { t: now, m };
+  storage.checkpointRun(game.runStamp, m);
+}
+setInterval(() => checkpointRun(false), 5000);
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) checkpointRun(true);
   if (document.hidden && state.is(STATES.PLAYING)) state.go(STATES.PAUSED);
 });
 window.addEventListener('pagehide', () => {
+  checkpointRun(true);
   if (state.is(STATES.PLAYING)) state.go(STATES.PAUSED);
 });
 
@@ -622,12 +650,16 @@ async function boot() {
     // the save history (IndexedDB) may hold newer progress than the quick copy: check it first
     await Promise.race([storage.ready, new Promise((r) => setTimeout(r, 2000))]);
     if (storage.restoredFrom) hud.toast('Your progress was recovered from a backup');
+    if (storage.restoredPrefs.length) audio.reloadSettings(); // sound settings came back with it
+    // the phone closed the game mid-run last time: that run's distance still counts
+    const interrupted = storage.settleInterruptedRun();
+    if (interrupted > 0) setTimeout(() => hud.toast(`Last run was interrupted · ${(interrupted / 1000).toFixed(1)} km still counts`), 1200);
     refreshPlayer();
     storage.unlockByDistance(); // e.g. migrated distance already past a threshold
     await applyCar();           // the selected car + paint from the garage
     state.go(STATES.READY);
     hud.ready();
-    if (storage.loadError && !storage.restoredFrom) hud.toast('Saved progress couldn’t be read — a copy was kept. Settings → Restore can bring back an exported file.');
+    if (storage.loadError && !storage.restoredFrom) unreadableNotice = true; // shown once the menu is up
     assetsReady = true;
     endSplash();
     if (!splash) showMenuIfReady();

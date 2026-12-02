@@ -169,6 +169,78 @@ async def main():
         check('…sound on/off choices carried over from the old settings', (await e5('LongDrive.audio.settings'))['musicOn'] is True)
         await ctx5.close()
 
+        # ---- everything survives closing and reopening the browser (persistent profile)
+        import tempfile
+        prof = tempfile.mkdtemp(prefix='ld-prof-')
+        PV = dict(viewport={'width': 393, 'height': 852}, is_mobile=True, has_touch=True)
+        pc = await p.chromium.launch_persistent_context(prof, **LAUNCH, **PV)
+        await pc.add_init_script(INIT)
+        pg = pc.pages[0] if pc.pages else await pc.new_page(); e6 = pg.evaluate
+        await pg.goto(BASE + '?debug=1&seed=4'); await pg.wait_for_timeout(2200)
+        await e6("""(() => { const s = LongDrive.storage;
+          s.recordRun(4200, { runId: 'big-1', distance: 21000, nearMisses: 9, bestCombo: 4 });
+          s.unlockByDistance(); s.selectCar('veloce'); s.setPaint('veloce', 'glacier'); s.setPaint('coupe', 'graphite');
+          s.raiseGhostCapacity(2, 3);
+          LongDrive.audio.setVolume('music', 0.6); LongDrive.audio.setVolume('engine', 0.4); LongDrive.audio.setMusicOn(false); LongDrive.audio.setSfxOn(true); })()""")
+        await e6('LongDrive.storage.flush()')
+        want = await e6('JSON.parse(JSON.stringify(LongDrive.storage.data))')
+        await pc.close()
+        pc = await p.chromium.launch_persistent_context(prof, **LAUNCH, **PV)
+        pg = pc.pages[0] if pc.pages else await pc.new_page(); e6 = pg.evaluate
+        await pg.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await pg.goto(BASE + '?debug=1'); await pg.wait_for_timeout(2200)
+        got = await e6('LongDrive.storage.data')
+        ga = await e6('LongDrive.audio.settings')
+        check('browser reopened: driver, distance, unlocked car, selected car, paints, best, records, runs, Ghost storage all intact',
+              got['player']['handle'] == want['player']['handle'] and got['career']['distance'] == want['career']['distance'] and got['garage']['owned']['veloce']
+              and got['garage']['selected'] == 'veloce' and got['garage']['paint']['veloce'] == 'glacier' and got['garage']['paint']['coupe'] == 'graphite'
+              and got['best'] == want['best'] and got['records'] == want['records'] and got['stats']['runs'] == want['stats']['runs'] and got['career']['ghostCapacity'] == want['career']['ghostCapacity'])
+        check('…sound settings intact (volumes, music off)', ga['music'] == 0.6 and ga['engine'] == 0.4 and ga['musicOn'] is False and ga['sfxOn'] is True)
+        check('…not asked for a name again', not await e6("document.getElementById('scr-welcome').classList.contains('on')"))
+
+        # ---- settings lost with the quick copies come back from the save history
+        await e6("['longdrive.save', 'longdrive.save.bak', 'longdrive.audio'].forEach((k) => localStorage.removeItem(k))")
+        await pg.reload(); await pg.wait_for_timeout(2200)
+        ga = await e6('LongDrive.audio.settings')
+        check('quick copies + sound settings wiped → progress AND sound settings restored from the history',
+              (await e6('LongDrive.storage.data.career.distance')) == want['career']['distance'] and ga['music'] == 0.6 and ga['musicOn'] is False
+              and await e6('LongDrive.storage.restoredPrefs.includes("longdrive.audio")'), str(ga))
+
+        # ---- the phone closes the game in the middle of a run
+        d0 = await e6('LongDrive.storage.data.career.distance')
+        r0 = await e6('LongDrive.storage.data.stats.runs')
+        await pg.click('#menu-play'); await pg.wait_for_timeout(300)
+        await e6('LongDrive.game.trafficEnabled = false; LongDrive.game.traffic.cars.length = 0')
+        await pg.wait_for_timeout(3000)
+        await e6("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))")
+        ran = await e6('Math.floor(LongDrive.game.dist - LongDrive.game.runStartDist)')
+        op = await e6('LongDrive.storage.data.career.openRun')
+        check('going to the background mid-run: run checkpointed and game paused', op.endswith('|' + str(ran)) and await e6('LongDrive.state.current') == 'paused', op)
+        await e6('LongDrive.storage.flush()')
+        await pc.close()   # killed: no game over, no exit handler
+        pc = await p.chromium.launch_persistent_context(prof, **LAUNCH, **PV)
+        pg = pc.pages[0] if pc.pages else await pc.new_page(); e6 = pg.evaluate
+        await pg.add_init_script("window.__LONGDRIVE_TEST_NO_SPLASH__ = true")
+        await pg.goto(BASE + '?debug=1'); await pg.wait_for_timeout(3400)
+        got = await e6('LongDrive.storage.data')
+        check('reopened after the kill: that run’s distance still counts — once, not as a finished run',
+              got['career']['distance'] == d0 + ran and got['stats']['runs'] == r0 and got['career']['openRun'] == '', f'+{ran} m')
+        check('…and the player is told', 'interrupted' in await e6("document.getElementById('hud-toast').textContent"))
+        await pg.reload(); await pg.wait_for_timeout(2000)
+        check('…no double credit on the next launch', (await e6('LongDrive.storage.data.career.distance')) == d0 + ran)
+
+        # ---- unreadable save, no backup anywhere → clear message, nothing overwritten
+        await e6("localStorage.setItem('longdrive.save', '{broken'); localStorage.setItem('longdrive.save.bak', '{broken')")
+        await pg.goto(BASE + 'manifest.webmanifest'); await pg.wait_for_timeout(300)
+        await e6("new Promise(r => { const q = indexedDB.deleteDatabase('longdrive'); q.onsuccess = q.onerror = () => r(0); })")
+        await pg.goto(BASE + '?debug=1'); await pg.wait_for_timeout(2400)
+        check('nothing readable at all: a clear message (restore a file / continue), original kept', await e6("document.getElementById('scr-confirm').classList.contains('on')")
+              and 'couldn’t be read' in await e6("document.getElementById('cf-title').textContent") and await e6("localStorage.getItem('longdrive.save.unreadable')") is not None)
+        await pg.screenshot(path=os.path.join(OUT, 'saves-unreadable.png'))
+        await pg.click('#cf-no'); await pg.wait_for_timeout(400)
+        check('…Continue: the game goes on (asks for a name, as on a fresh device)', await e6("document.getElementById('scr-welcome').classList.contains('on')"))
+        await pc.close()
+
         check('no page errors', not errs, '; '.join(errs))
         await b.close()
 
