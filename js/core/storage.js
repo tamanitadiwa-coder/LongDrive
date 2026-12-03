@@ -84,10 +84,10 @@ function defaults(schemaVersion) {
       norm: '',          // for uniqueness (lower-case, no separators)
       status: 'none',    // none | local (this device only) | pending (to be checked online) | verified (reserved online)
       token: '',         // this device's sign-in for the online registry (renames, cloud copy); never uploaded
-      pendingPin: '',    // PIN chosen while offline, until the name is registered online; then cleared
       since: 0,          // when the current handle was confirmed
       previous: '',      // last handle before a change
     },
+    ledger: {},          // per-phone shares of the running totals (see syncLedger)
     meta: {
       rev: 0,            // +1 on every save — lets a future cloud sync tell which copy is newer
       savedAt: 0,        // time of the last save (ms)
@@ -130,8 +130,56 @@ function parseSave(raw, schemaVersion) {
   }
   if (saved.version !== schemaVersion) saved = migrate(saved, saved.version);
   const data = mergeInto(defaults(schemaVersion), saved);
+  data.ledger = cleanLedger(saved.ledger);
   data.version = schemaVersion;
   return data;
+}
+
+// ---- per-phone shares of the running totals --------------------------------
+// Distance, score, runs, near misses and left runs are TOTALS that several
+// phones add to. Taking the larger of two totals would lose whatever one
+// phone added while it was offline, so each save also keeps, per phone, how
+// much that phone contributed ("ledger"). A phone's own share only ever
+// grows, so two copies combine exactly: per phone take the larger share,
+// then add the shares up. (A grow-only counter, as used for syncing counts.)
+const ADDITIVE = [['career', 'distance'], ['career', 'score'], ['stats', 'runs'], ['stats', 'nearMisses'], ['stats', 'abandoned']];
+const LEDGER_KEYS = ADDITIVE.map(([g, k]) => g + '.' + k);
+function cleanLedger(l) {
+  const out = {};
+  if (!isPlainObject(l)) return out;
+  for (const [dev, e] of Object.entries(l)) {
+    if (!/^[A-Za-z0-9-]{4,64}$/.test(dev) || !isPlainObject(e)) continue;
+    const row = {};
+    for (const k of LEDGER_KEYS) row[k] = Math.max(0, Math.floor(Number(e[k])) || 0);
+    out[dev] = row;
+  }
+  return out;
+}
+let DEVICE = '';
+/** This phone's id for the ledger: random, kept outside the save (a copied or restored save must not carry it to another phone). */
+export function deviceId() {
+  if (DEVICE) return DEVICE;
+  try { DEVICE = localStorage.getItem('longdrive.device') || ''; } catch (_) {}
+  if (!/^[A-Za-z0-9-]{4,64}$/.test(DEVICE)) {
+    const b = new Uint8Array(12);
+    try { crypto.getRandomValues(b); } catch (_) { for (let i = 0; i < b.length; i++) b[i] = (Math.random() * 256) | 0; }
+    DEVICE = 'd-' + [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem('longdrive.device', DEVICE); } catch (_) {}
+  }
+  return DEVICE;
+}
+/** Record this phone's share: total minus what the other phones have added. */
+function syncLedger(d) {
+  const me = deviceId();
+  const others = Object.fromEntries(LEDGER_KEYS.map((k) => [k, 0]));
+  for (const [dev, e] of Object.entries(d.ledger)) if (dev !== me) for (const k of LEDGER_KEYS) others[k] += e[k];
+  const mine = {};
+  for (const [g, k] of ADDITIVE) {
+    const key = g + '.' + k;
+    mine[key] = Math.max(0, d[g][k] - others[key]);
+    d[g][k] = others[key] + mine[key]; // total = sum of shares, always
+  }
+  d.ledger[me] = mine;
 }
 
 function isPlainObject(v) {
@@ -191,6 +239,21 @@ function migrate(saved, fromVersion) {
 /** Combine two valid saves: everything that only grows takes the higher value. */
 function mergeBest(a, b) {
   if (!b) return a;
+  const la = a.ledger || {}, lb = b.ledger || {};
+  if (Object.keys(la).length && Object.keys(lb).length) {
+    // both copies know who added what: per phone the larger share, then the sum
+    const merged = cleanLedger(la);
+    for (const [dev, e] of Object.entries(cleanLedger(lb))) {
+      merged[dev] = merged[dev] ? Object.fromEntries(LEDGER_KEYS.map((k) => [k, Math.max(merged[dev][k], e[k])])) : e;
+    }
+    a.ledger = merged;
+    for (const [g, k] of ADDITIVE) {
+      const key = g + '.' + k;
+      a[g][k] = Object.values(merged).reduce((s, e) => s + e[key], 0);
+    }
+    b = JSON.parse(JSON.stringify(b));
+    for (const [g, k] of ADDITIVE) b[g][k] = a[g][k]; // so the max() rules below leave the sums alone
+  }
   a.best = Math.max(a.best, b.best);
   if (b.career.score > a.career.score) {
     a.career.score = b.career.score;
@@ -306,6 +369,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
         }
       }
       main = parseSave(rawMain, schemaVersion);
+      if (main) syncLedger(main); // this phone's own copy: any total not yet in the ledger is this phone's
     } catch (err) {
       loadError = String(err && err.message ? err.message : err);
       // Never overwrite a save we could not read: park the original first.
@@ -315,6 +379,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
     }
     try {
       backup = parseSave(localStorage.getItem(backupKey), schemaVersion);
+      if (backup) syncLedger(backup);
     } catch (_) { /* ignore a bad backup */ }
 
     if (main) {
@@ -371,6 +436,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
   let seq = 0;
   function save() {
     const mine = ++seq;
+    syncLedger(data);
     data.meta.rev += 1;
     data.meta.savedAt = Date.now();
     emit('saving');
@@ -409,6 +475,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
         try {
           if (r.sum !== checksum(r.text)) continue;          // torn record: skip
           const d = parseSave(r.text, schemaVersion);
+          if (d) syncLedger(d);
           if (!bestCopy || progressOf(d) > progressOf(bestCopy)) bestCopy = d;
           if (!prefsFrom && r.prefs && Object.keys(r.prefs).length) prefsFrom = r.prefs; // newest valid settings
         } catch (_) { /* skip damaged generation */ }
@@ -649,11 +716,10 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
     // ---- Cloud copy (online registry; js/core/cloud.js) ----
     /** "How far along" — the server never lets a copy with less replace one with more. */
     progress() { return progressOf(data); },
-    /** The save as uploaded: this device's sign-in token and any pending PIN are left out. */
+    /** The save as uploaded: this device's sign-in token is left out (a PIN is never stored at all). */
     cloudBundle() {
       const copy = JSON.parse(JSON.stringify(data));
       copy.player.token = '';
-      copy.player.pendingPin = '';
       const text = seal(copy);
       return JSON.stringify({ app: 'LongDrive', kind: 'progress', format: 1, handle: data.player.handle, save: text, sum: checksum(text), prefs: readPrefs() });
     },
@@ -671,6 +737,7 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
         const remote = parseSave(obj.save, schemaVersion);
         validate(remote, maxGhostCapacity);
         const before = seal(data);
+        syncLedger(data); // this phone's latest additions are recorded before combining
         const local = JSON.parse(JSON.stringify(data));
         const fresh = progressOf(local) === 0;
         const remoteNewer = fresh || (remote.meta.savedAt || 0) > (local.meta.savedAt || 0);

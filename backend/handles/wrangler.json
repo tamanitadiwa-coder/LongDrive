@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "longdrive-handles",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "vars": {
+    "ALLOWED_ORIGINS": "https://tamanitadiwa-coder.github.io"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "longdrive-handles",
+      "database_id": "00000000-0000-4000-8000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": { "enabled": true }
+}

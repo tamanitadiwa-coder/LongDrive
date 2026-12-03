@@ -1,7 +1,7 @@
 // LongDrive — online registry: driver names, PINs and cloud copies of
 // progress. A Cloudflare Worker + D1 database on the free plan.
 //
-//   GET  /v1/health                    → { ok: true }
+//   GET  /v1/health                    → { ok: true, ready }   ready: PIN_PEPPER secret is set (names can be claimed)
 //   GET  /v1/handles/:name             → { available, handle, norm }            (advisory only)
 //   POST /v1/handles                   { handle, playerId, pin }
 //                                      → 201 { handle, norm, playerId, token }  name claimed
@@ -11,18 +11,27 @@
 //   POST /v1/restore                   { handle, pin }
 //                                      → 200 { handle, norm, playerId, token, bundle|null, rev }
 //                                      → 403 { error: 'pin', triesLeft } · 429 { error: 'locked', retryAfterSec } · 404 unknown
-//   POST /v1/save                      { playerId, token, bundle, progress, rev }
-//                                      → 200 { rev }  · 409 { error: 'behind', bundle, rev } (server copy has more progress)
+//   POST /v1/save                      { playerId, token, bundle, progress, baseRev }
+//                                      → 200 { rev }
+//                                      → 409 { error: 'stale', bundle, rev }   the server copy changed since this phone last
+//                                        synced (baseRev ≠ rev): merge it in first, then upload again
+//                                      → 409 { error: 'behind', bundle, rev }  it has more progress than this copy
 //   POST /v1/load                      { playerId, token } → 200 { handle, norm, bundle|null, rev }
+//   POST /v1/account/delete            { playerId, token, pin } → 200   name released, progress + sign-ins deleted
 //
 // No database credential ever reaches the game: the database is bound to
 // the Worker inside Cloudflare. A device proves who it is with a random
 // token (stored here only as a hash). A PIN is only needed to sign in on a
 // device that has no token (new phone, or Safari deleted the website data).
 // Wrong PINs lock the name for a while, so 4 digits can't be guessed.
-// Uniqueness is guaranteed by UNIQUE constraints in schema.sql.
+// Uniqueness is guaranteed by UNIQUE constraints (migrations/0001_init.sql).
+//
+// PINs: HMAC-SHA256(PIN_PEPPER, salt + ':' + PIN). PIN_PEPPER is a Worker
+// SECRET (never in the database or the code), so a copy of the database
+// alone is not enough to try the 10,000 possible PINs offline. Without the
+// secret the Worker refuses to claim names or check PINs at all.
 
-import { validateHandle, validatePin } from '../../../js/core/handle-rules.js';
+import { validateHandle, validatePin } from './handle-rules.js';
 
 const PLAYER_ID = /^[A-Za-z0-9-]{16,64}$/;
 const MAX_BUNDLE = 64 * 1024;
@@ -57,7 +66,19 @@ function randomB64(n) {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 const newToken = () => randomB64(32);
-const pinHash = (salt, pin) => sha256Hex(`${salt}:${pin}`);
+const enc = new TextEncoder();
+const keyCache = new Map();
+async function pinHash(env, salt, pin) {
+  let key = keyCache.get(env.PIN_PEPPER);
+  if (!key) {
+    key = await crypto.subtle.importKey('raw', enc.encode(env.PIN_PEPPER), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    keyCache.set(env.PIN_PEPPER, key);
+  }
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(`${salt}:${pin}`));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+// the example value from .dev.vars.example is public, so it never counts as a secret
+const pepperReady = (env) => typeof env.PIN_PEPPER === 'string' && env.PIN_PEPPER.length >= 20 && !/paste-a-long-random-secret/.test(env.PIN_PEPPER);
 /** Constant-time compare of two hex strings of equal length. */
 function same(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
@@ -99,8 +120,26 @@ export default {
     const path = url.pathname.replace(/\/+$/, '');
     const now = Date.now();
     const deny = () => json(req, env, 403, { error: 'token', message: 'Sign in again with your name and PIN.' });
+    const notReady = () => json(req, env, 503, { error: 'setup', message: 'Names can’t be reserved right now — try again later.' });
+    /** Checks a PIN with the lockout rules. → null if right, or the Response to send. */
+    async function checkPin(row, pinRaw) {
+      if (row.locked_until > now) {
+        return json(req, env, 429, { error: 'locked', retryAfterSec: Math.ceil((row.locked_until - now) / 1000), message: 'Too many wrong PINs — try again later.' });
+      }
+      const p = String(pinRaw == null ? '' : pinRaw).trim();
+      if (/^\d{4}$/.test(p) && same(await pinHash(env, row.pin_salt, p), row.pin_hash)) {
+        if (row.pin_fails) await env.DB.prepare('UPDATE handles SET pin_fails = 0, locked_until = 0 WHERE player_id = ?').bind(row.player_id).run();
+        return null;
+      }
+      const fails = row.pin_fails + 1;
+      const lock = fails % PIN_TRIES === 0 ? now + (fails === PIN_TRIES ? LOCK_SHORT : LOCK_LONG) : 0;
+      await env.DB.prepare('UPDATE handles SET pin_fails = ?, locked_until = ? WHERE player_id = ?').bind(fails, lock, row.player_id).run();
+      if (lock) return json(req, env, 429, { error: 'locked', retryAfterSec: Math.ceil((lock - now) / 1000), message: 'Too many wrong PINs — try again later.' });
+      return json(req, env, 403, { error: 'pin', triesLeft: PIN_TRIES - (fails % PIN_TRIES), message: 'Wrong PIN.' });
+    }
     try {
-      if (req.method === 'GET' && path === '/v1/health') return json(req, env, 200, { ok: true });
+      if (req.method === 'GET' && path === '/v1/health') return json(req, env, 200, { ok: true, ready: pepperReady(env) });
+      if (req.method === 'POST' && ['/v1/handles', '/v1/pin', '/v1/restore', '/v1/account/delete'].includes(path) && !pepperReady(env)) return notReady();
 
       // ---- availability (advisory only)
       const m = /^\/v1\/handles\/([^/]+)$/.exec(path);
@@ -122,7 +161,7 @@ export default {
         const salt = randomB64(16);
         try {
           await env.DB.prepare('INSERT INTO handles (norm, display, player_id, pin_salt, pin_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .bind(v.norm, v.handle, b.playerId, salt, await pinHash(salt, p.pin), now, now).run();
+            .bind(v.norm, v.handle, b.playerId, salt, await pinHash(env, salt, p.pin), now, now).run();
         } catch (e) {
           if (isUnique(e, 'norm')) return json(req, env, 409, { error: 'taken', message: 'That name is taken — try another.' });
           if (isUnique(e, 'player_id')) return json(req, env, 409, { error: 'player_exists', message: 'This device already has a name.' });
@@ -157,7 +196,7 @@ export default {
         if (!p.ok) return json(req, env, 400, { error: p.code, message: p.message });
         const salt = randomB64(16);
         await env.DB.prepare('UPDATE handles SET pin_salt = ?, pin_hash = ?, pin_fails = 0, locked_until = 0, updated_at = ? WHERE player_id = ?')
-          .bind(salt, await pinHash(salt, p.pin), now, me.player_id).run();
+          .bind(salt, await pinHash(env, salt, p.pin), now, me.player_id).run();
         return json(req, env, 200, { ok: true });
       }
 
@@ -168,18 +207,8 @@ export default {
         if (!v.ok) return json(req, env, 400, { error: v.code, message: v.message });
         const row = await env.DB.prepare('SELECT * FROM handles WHERE norm = ?').bind(v.norm).first();
         if (!row) return json(req, env, 404, { error: 'unknown', message: 'No driver with that name.' });
-        if (row.locked_until > now) {
-          return json(req, env, 429, { error: 'locked', retryAfterSec: Math.ceil((row.locked_until - now) / 1000), message: 'Too many wrong PINs — try again later.' });
-        }
-        const p = String(b.pin == null ? '' : b.pin).trim();
-        if (!/^\d{4}$/.test(p) || !same(await pinHash(row.pin_salt, p), row.pin_hash)) {
-          const fails = row.pin_fails + 1;
-          const lock = fails % PIN_TRIES === 0 ? now + (fails === PIN_TRIES ? LOCK_SHORT : LOCK_LONG) : 0;
-          await env.DB.prepare('UPDATE handles SET pin_fails = ?, locked_until = ? WHERE player_id = ?').bind(fails, lock, row.player_id).run();
-          if (lock) return json(req, env, 429, { error: 'locked', retryAfterSec: Math.ceil((lock - now) / 1000), message: 'Too many wrong PINs — try again later.' });
-          return json(req, env, 403, { error: 'pin', triesLeft: PIN_TRIES - (fails % PIN_TRIES), message: 'Wrong PIN.' });
-        }
-        if (row.pin_fails) await env.DB.prepare('UPDATE handles SET pin_fails = 0, locked_until = 0 WHERE player_id = ?').bind(row.player_id).run();
+        const bad = await checkPin(row, b.pin);
+        if (bad) return bad;
         const token = await addToken(env, row.player_id);
         const s = await savedCopy(env, row.player_id);
         return json(req, env, 200, { handle: row.display, norm: row.norm, playerId: row.player_id, token, bundle: s ? s.bundle : null, rev: s ? s.rev : 0 });
@@ -193,13 +222,24 @@ export default {
         if (typeof b.bundle !== 'string' || b.bundle.length > MAX_BUNDLE) return json(req, env, 400, { error: 'bundle' });
         const progress = Number(b.progress);
         if (!Number.isFinite(progress) || progress < 0) return json(req, env, 400, { error: 'progress' });
+        const baseRev = Number.isInteger(b.baseRev) && b.baseRev >= 0 ? b.baseRev : -1;
         const cur = await savedCopy(env, me.player_id);
-        // never let an older copy (another phone that has not synced) wind progress back
+        // 1. The phone must have merged the latest server copy before replacing it
+        //    (a phone that was offline, or lost its data, gets the server copy back first).
+        if (cur && baseRev !== cur.rev) return json(req, env, 409, { error: 'stale', bundle: cur.bundle, rev: cur.rev });
+        // 2. Belt and braces: a copy with less progress never replaces one with more.
         if (cur && cur.progress > progress) return json(req, env, 409, { error: 'behind', bundle: cur.bundle, rev: cur.rev });
         const rev = (cur ? cur.rev : 0) + 1;
-        await env.DB.prepare('INSERT INTO saves (player_id, bundle, progress, rev, updated_at) VALUES (?, ?, ?, ?, ?) ' +
-          'ON CONFLICT(player_id) DO UPDATE SET bundle = excluded.bundle, progress = excluded.progress, rev = excluded.rev, updated_at = excluded.updated_at')
-          .bind(me.player_id, b.bundle, progress, rev, now).run();
+        // 3. Atomic compare-and-swap: if another phone saved in between, nothing is written.
+        const w = cur
+          ? await env.DB.prepare('UPDATE saves SET bundle = ?, progress = ?, rev = ?, updated_at = ? WHERE player_id = ? AND rev = ?')
+            .bind(b.bundle, progress, rev, now, me.player_id, cur.rev).run()
+          : await env.DB.prepare('INSERT OR IGNORE INTO saves (player_id, bundle, progress, rev, updated_at) VALUES (?, ?, ?, ?, ?)')
+            .bind(me.player_id, b.bundle, progress, rev, now).run();
+        if (!w.meta || !w.meta.changes) {
+          const now2 = await savedCopy(env, me.player_id);
+          return json(req, env, 409, { error: 'stale', bundle: now2 ? now2.bundle : null, rev: now2 ? now2.rev : 0 });
+        }
         return json(req, env, 200, { rev });
       }
 
@@ -210,6 +250,22 @@ export default {
         if (!me) return deny();
         const s = await savedCopy(env, me.player_id);
         return json(req, env, 200, { handle: me.display, norm: me.norm, bundle: s ? s.bundle : null, rev: s ? s.rev : 0 });
+      }
+
+      // ---- delete the account (needs the device AND the PIN): name released, everything removed
+      if (req.method === 'POST' && path === '/v1/account/delete') {
+        const b = await readBody(req);
+        const me = await who(env, b.playerId, b.token);
+        if (!me) return deny();
+        const row = await env.DB.prepare('SELECT * FROM handles WHERE player_id = ?').bind(me.player_id).first();
+        const bad = await checkPin(row, b.pin);
+        if (bad) return bad;
+        await env.DB.batch([
+          env.DB.prepare('DELETE FROM saves WHERE player_id = ?').bind(me.player_id),
+          env.DB.prepare('DELETE FROM tokens WHERE player_id = ?').bind(me.player_id),
+          env.DB.prepare('DELETE FROM handles WHERE player_id = ?').bind(me.player_id),
+        ]);
+        return json(req, env, 200, { ok: true });
       }
 
       return json(req, env, 404, { error: 'not_found' });

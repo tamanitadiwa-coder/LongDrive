@@ -1,0 +1,1 @@
+PIN_PEPPER=paste-a-long-random-secret-here # At least 20 random characters (an iPhone "Strong Password" is fine). Keep it secret; never change it after players have PINs (their PINs would stop working).

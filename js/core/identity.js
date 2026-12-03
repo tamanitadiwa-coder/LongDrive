@@ -134,7 +134,7 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
           r = await call('POST', '/v1/handles', { handle: v.handle, playerId: me().id, pin });
         }
         if (r.status === 201 && r.body.token) {
-          storage.setPlayer({ handle: r.body.handle, norm: r.body.norm, status: 'verified', token: r.body.token, pendingPin: '', since: Date.now() });
+          storage.setPlayer({ handle: r.body.handle, norm: r.body.norm, status: 'verified', token: r.body.token, since: Date.now() });
           changed();
           return { ok: true, status: 'verified', message: 'Name reserved.' };
         }
@@ -147,15 +147,15 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
     },
 
     /** After a network failure: keep the name on this device; it is registered when online. */
-    keepPending(raw, pinRaw = '') {
+    // The PIN is never kept on the phone: when the connection is back the
+    // player is asked for it to reserve the name (main.js → welcome 'reserve').
+    keepPending(raw) {
       const v = validateHandle(raw);
       if (!v.ok) return { ok: false, code: v.code, message: v.message };
-      const p = validatePin(pinRaw);
-      if (api && !p.ok && !me().pendingPin) return { ok: false, code: p.code, message: p.message };
       ensureId();
-      storage.setPlayer({ handle: v.handle, norm: v.norm, status: api ? 'pending' : 'local', token: '', pendingPin: api ? (p.ok ? p.pin : me().pendingPin) : '', since: Date.now() });
+      storage.setPlayer({ handle: v.handle, norm: v.norm, status: api ? 'pending' : 'local', token: '', since: Date.now() });
       changed();
-      return { ok: true, status: me().status, message: 'Saved on this device — it will be checked online later.' };
+      return { ok: true, status: me().status, message: 'Saved on this device — reserve it with your PIN when you’re online.' };
     },
 
     /**
@@ -185,14 +185,7 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
         }
       }
       // not reserved online yet: same path as a first registration
-      if (me().status === 'pending' || me().status === 'local') {
-        if (api && online() && me().pendingPin) {
-          const r = await api_.register(v.handle, me().pendingPin);
-          if (r.ok || r.code !== 'network') return r;
-        }
-        if (api && !me().pendingPin) return { ok: false, code: 'pin_needed', message: 'Choose a PIN to reserve your name.' };
-        return api_.keepPending(v.handle);
-      }
+      if (me().status === 'pending' || me().status === 'local') return api_.keepPending(v.handle); // reserving needs the PIN (register)
       return api_.register(v.handle);
     },
 
@@ -214,7 +207,7 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
         if (r.status === 200 && r.body.token) {
           let merged = { ok: true, fresh: true };
           if (r.body.bundle) merged = storage.mergeCloud(r.body.bundle, { keepPlayer: false });
-          storage.setPlayer({ id: r.body.playerId, handle: r.body.handle, norm: r.body.norm, status: 'verified', token: r.body.token, pendingPin: '', since: Date.now() });
+          storage.setPlayer({ id: r.body.playerId, handle: r.body.handle, norm: r.body.norm, status: 'verified', token: r.body.token, since: Date.now() });
           changed();
           return { ok: true, status: 'verified', restored: !!r.body.bundle && merged.ok, message: `Welcome back, ${r.body.handle}.` };
         }
@@ -250,15 +243,16 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
     },
 
     /**
-     * A name chosen offline is registered when a connection is back.
-     * → 'verified' | 'taken' (someone got it first — ask for another) | 'later' | 'none'
+     * A name kept on this phone while offline: once online, is it still free?
+     * → 'pin' (free — ask for a PIN to reserve it) | 'taken' (someone got it
+     *   first — ask for another) | 'later' | 'none'
      */
     async syncPending() {
       if (me().status !== 'pending' || !api || !online()) return 'none';
-      if (!me().pendingPin) return 'pin';
-      const r = await api_.register(me().handle, me().pendingPin);
-      if (r.ok) return 'verified';
-      return r.code === 'taken' ? 'taken' : 'later';
+      const r = await api_.check(me().handle);
+      if (r.available === true) return 'pin';
+      if (r.available === false && r.code === 'taken') return 'taken';
+      return 'later';
     },
 
     /** Short words for Settings — no technical terms. */
@@ -267,7 +261,7 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
       if (!p.handle) return '';
       if (p.status === 'verified' && !p.token) return 'Reserved for you · sign in to keep progress online';
       if (p.status === 'verified') return 'Reserved for you · progress kept online';
-      if (p.status === 'pending') return 'On this device · checked online when you’re connected';
+      if (p.status === 'pending') return 'On this device · reserve it with a PIN when you’re online';
       return 'Saved on this device';
     },
   };

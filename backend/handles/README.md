@@ -1,85 +1,93 @@
 # LongDrive online registry — driver names, PINs and progress
 
-Makes driver names unique for **everyone**, and keeps each player's progress
+Makes driver names unique for **everyone** and keeps each player's progress
 online with their name, so it survives the phone losing the website's data.
+The game stays fully playable offline; the online copy catches up later.
 
-**Status: written and tested locally, NOT deployed.** Until it is deployed
-and its address is put in `js/config.js` (`CONFIG.online.handleApi`), the
-game keeps names and progress on the player's phone only and says so.
+**Status: built and tested (locally, including Cloudflare's own runtime),
+NOT deployed.** Until the Worker is deployed, checked with `check.html`, and
+its address is put in `js/config.js` (`CONFIG.online.handleApi`), the game
+keeps names and progress on the phone only and says so.
 
 ## Why it's needed
 iPhone Safari deletes everything a website stored (localStorage, IndexedDB)
 when the site hasn't been opened for 7 days of Safari use. A web page cannot
 prevent this. Every `tamanitadiwa-coder.github.io/...` site also shares one
-storage space with the others. So the only reliable copy is one on a server.
+storage space. So the only reliable copy is one on a server.
 
-## How players use it
-- **New driver:** name + 4-digit PIN. The name is theirs alone.
-- **Progress:** uploaded after saves (at most once a minute), after every run
-  and when the app is closed; fetched and merged at start-up. Nothing earned
-  is ever lost: distances, records, cars and paints take the best of both
-  copies, and an older copy can never replace one with more progress.
-- **Phone lost its data / new phone:** "I've played before" → name + PIN →
-  everything comes back.
-- **Wrong PINs:** 5 tries, then the name is locked for 15 minutes; every
-  further 5 wrong tries in a row lock it for 24 hours. Phones already signed
-  in are not affected by a lock.
-- **Forgotten PIN:** there is no email, so it can't be reset by the player.
-  A phone that is still signed in can set a new one (Settings → Change PIN).
-- Players who chose a name before this goes live are asked (once a day, with
-  "Later") to reserve it with a PIN; their progress goes with it.
+## What it guarantees (each one has tests)
+| Promise | How | Tests |
+|---|---|---|
+| An older copy can never overwrite newer server progress | Every upload names the server revision it last merged (`baseRev`). If the server has moved on, nothing is written: the phone gets the newer copy, merges, then uploads. The write itself is an atomic compare-and-swap, so two phones at the same instant can't both win. A copy with less progress is also refused. | `backend_test.mjs`, `live_test.mjs`, `test_sync.py` |
+| Offline progress syncs safely | Each save records **each phone's own share** of the running totals (distance, score, runs, near misses). Combining two copies takes, per phone, the larger share and adds the shares up — so progress made on two phones, or offline, always adds up and is never counted twice. Records, cars and paints take the best of both. Uploads retry when the connection returns. | `test_sync.py` |
+| PINs are never exposed | Stored only as HMAC-SHA256(secret, salt + PIN). The secret (`PIN_PEPPER`) lives in Cloudflare's secret store, not the database or code, so a copy of the database alone can't be used to try the 10,000 PINs. The PIN is never stored on the phone, never in the uploaded save, never returned, and only sent (over HTTPS) when claiming a name or signing in. 5 wrong tries → 15-minute lock, then 24 h per further 5. Without the secret the Worker refuses to accept PINs at all. | `backend_test.mjs`, `test_sync.py`, `test_identity.py` |
+| Free Cloudflare services only | Workers Free + D1 (free) + Workers Builds (free). No paid product is used: no Durable Objects, no KV, no paid add-ons. | — |
+| Existing players lose nothing | A player with a name kept only on their phone is asked (once a day, "Later" allowed) to reserve it with a PIN; all their progress is uploaded with it. | `test_sync.py`, `test_cloud.py` |
 
-## Cost: free
-Cloudflare Workers Free (100,000 requests a day) + D1 free (100,000 rows
-written and 5 million read a day). One upload is one row written, and each
-player uploads at most about once a minute while playing. If a daily limit
-is ever hit, uploads fail until midnight UTC and are retried — the copy on
-the phone is unaffected and the game never claims an upload it didn't make.
-Check the current limits on Cloudflare's pricing pages before launch.
+## Free limits (checked December 2026 — check Cloudflare's pricing pages again before launch)
+- Workers Free: 100,000 requests a day, 10 ms CPU per request.
+- D1 free: 5 million rows read and 100,000 rows written a day, 5 GB storage.
+- Workers Builds free: 3,000 build minutes a month (a deploy takes ~1 minute).
+- No card needed. If a daily limit is hit, uploads fail until midnight UTC
+  and are retried; the copy on the phone is unaffected and the game never
+  claims an upload it didn't make.
+- Usage: about one upload per minute of play per player, plus one per run.
 
-## Deploy (about 15 minutes, once — Windows PowerShell)
-1. Create a free account at <https://dash.cloudflare.com/sign-up> (no card needed).
-2. Install Node.js LTS from <https://nodejs.org> if it isn't installed.
-3. In PowerShell:
-   ```
-   npm install -g wrangler
-   wrangler login                                   # opens the browser: Allow
-   cd <your LongDrive folder>\backend\handles
-   wrangler d1 create longdrive-handles             # prints a database_id
-   copy wrangler.toml.example wrangler.toml         # then paste the database_id into wrangler.toml
-   wrangler d1 execute longdrive-handles --remote --file=schema.sql
-   wrangler deploy                                  # prints https://longdrive-handles.<you>.workers.dev
-   ```
-4. Open `https://longdrive-handles.<you>.workers.dev/v1/health` — it should
-   show `{"ok":true}`.
-5. Put that address in `js/config.js` → `online.handleApi`, bump the version
-   (release rule in `sw.js`), commit and push. (Or send the address to
-   Claude and ask for this step.)
+## Deploy from an iPhone (≈15 minutes, free)
+See the step-by-step list in the LongDrive chat, or:
+1. Make a long random secret: iPhone **Passwords** app → **+** → in the
+   password field tap **Strong Password** → copy it. (Save that entry as
+   "LongDrive PIN_PEPPER"; never change it later — every PIN would stop working.)
+2. Sign up free at <https://dash.cloudflare.com/sign-up> (no card), verify the email.
+3. Open this link in Safari:
+   <https://deploy.workers.cloudflare.com/?url=https://github.com/tamanitadiwa-coder/LongDrive/tree/main/backend/handles>
+   - Connect GitHub when asked (it makes a new repo in your account for the Worker).
+   - Keep the names `longdrive-handles` (project and database).
+   - `PIN_PEPPER`: paste the secret. `ALLOWED_ORIGINS`: keep `https://tamanitadiwa-coder.github.io`.
+   - Tap **Create and deploy**; wait for the build to finish (≈1–2 min).
+4. Copy the Worker address (`https://longdrive-handles.<you>.workers.dev`).
+   Open `<address>/v1/health` → must show `{"ok":true,"ready":true}`.
+5. Open `https://tamanitadiwa-coder.github.io/LongDrive/check.html?api=<address>`
+   and tap **Run the check**. Every line must say PASS.
+6. Send the address (and a screenshot of the check) to Claude, who switches
+   the game on, re-runs the checks and releases a new version.
 
-No secret ever goes into the game: the database is attached to the Worker
-inside Cloudflare; the game only knows the Worker's public address.
+### Plan B (no deploy button)
+Cloudflare dashboard → **Storage & databases → D1 → Create** (`longdrive-handles`)
+→ **Console**: paste `migrations/0001_init.sql`, run. Then **Workers & Pages →
+Create → Start with Hello World** (`longdrive-handles`) → **Edit code**: replace
+everything with `dist/worker.js` → **Deploy**. Then the Worker's **Settings →
+Bindings → Add → D1 database**, variable name `DB`; **Settings → Variables and
+secrets**: text `ALLOWED_ORIGINS` = `https://tamanitadiwa-coder.github.io`,
+secret `PIN_PEPPER` = your secret. Continue at step 4.
 
 ## API
 | | |
 |---|---|
-| `GET /v1/health` | `{ ok: true }` |
+| `GET /v1/health` | `{ ok, ready }` — `ready` = the PIN secret is set |
 | `GET /v1/handles/:name` | `{ available }` — advisory only |
-| `POST /v1/handles` `{ handle, playerId, pin }` | `201 { handle, playerId, token }` · `409 taken` · `400` bad name / PIN |
+| `POST /v1/handles` `{ handle, playerId, pin }` | `201 { handle, playerId, token }` · `409 taken` · `400` |
 | `POST /v1/handles/rename` `{ handle, playerId, token }` | `200` · `409 taken` · `403` |
 | `POST /v1/pin` `{ playerId, token, pin }` | `200` · `400` · `403` |
-| `POST /v1/restore` `{ handle, pin }` | `200 { playerId, token, bundle }` · `403 { triesLeft }` · `429 { retryAfterSec }` · `404` |
-| `POST /v1/save` `{ playerId, token, bundle, progress }` | `200 { rev }` · `409 behind { bundle }` · `403` |
+| `POST /v1/restore` `{ handle, pin }` | `200 { playerId, token, bundle, rev }` · `403 { triesLeft }` · `429 { retryAfterSec }` · `404` |
+| `POST /v1/save` `{ playerId, token, bundle, progress, baseRev }` | `200 { rev }` · `409 stale/behind { bundle, rev }` · `403` |
 | `POST /v1/load` `{ playerId, token }` | `200 { handle, bundle, rev }` · `403` |
+| `POST /v1/account/delete` `{ playerId, token, pin }` | `200` — name freed, everything removed |
 
-Stored: names, salted SHA-256 hashes of PINs, SHA-256 hashes of device
-tokens, and each player's latest save (≤ 64 KB). Name and PIN rules live in
-`js/core/handle-rules.js`, shared with the game.
+## Files
+- `src/worker.js` — the Worker. `src/handle-rules.js` — generated copy of
+  `js/core/handle-rules.js` (`tools/sync-handle-rules.sh`; a test fails if they differ).
+- `migrations/` — database tables (applied automatically on every deploy).
+- `wrangler.json`, `package.json`, `.dev.vars.example` — what the deploy button reads.
+- `dist/worker.js` — single-file build for plan B (`tools/build-worker-bundle.sh`).
+- `check/registry-check.js` — end-to-end check used by `check.html` and `tests/live_test.mjs`.
+- `dev-server.mjs` — the same Worker on local SQLite, for the game's browser tests.
 
-## Local testing
-`node backend/handles/dev-server.mjs` runs this exact worker against a real
-SQLite database on <http://localhost:8787>. `node tests/backend_test.mjs`
-(rules, duplicates, a 25-way race, renames, PINs, lockout, saves, CORS) and
-`python3 tests/test_cloud.py` (the whole journey in the game) use it.
+## Testing
+- `node tests/backend_test.mjs` (and `LONGDRIVE_WORKER=dist …`): rules, races, PINs, pepper, lockout, revisions.
+- `node tests/live_test.mjs`: the Worker in Cloudflare's runtime (`wrangler dev`, after `npm install` here).
+  `LONGDRIVE_API=https://… node tests/live_test.mjs` runs the same checks against the deployed Worker.
+- `python3 tests/test_cloud.py`, `tests/test_sync.py`: the whole journey in the game.
 
 ## Not included
 Leaderboards, score validation, PIN reset by email.

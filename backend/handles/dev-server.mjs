@@ -1,5 +1,5 @@
 // Local stand-in for the deployed handle registry: runs the REAL worker code
-// (src/worker.js) against a real SQLite database with the REAL schema, so
+// (src/worker.js) against a real SQLite database with the REAL migrations, so
 // the UNIQUE constraints behave exactly as they do in Cloudflare D1.
 //
 //   node backend/handles/dev-server.mjs [port] [dbfile]     (default 8787, in-memory)
@@ -8,16 +8,23 @@
 // screen locally with CONFIG.online.handleApi = 'http://localhost:8787'.
 // Needs Node 22+ (built-in node:sqlite).
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import worker from './src/worker.js';
 
 /** The small part of the D1 API the worker uses, over node:sqlite. */
 export function d1(file = ':memory:') {
   const db = new DatabaseSync(file);
-  db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+  const dir = new URL('./migrations/', import.meta.url);
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(f, dir), 'utf8'));
   return {
     raw: db,
+    /** D1 batch(): all statements in one transaction (all or nothing). */
+    async batch(stmts) {
+      db.exec('BEGIN');
+      try { const out = []; for (const s of stmts) out.push(await s.run()); db.exec('COMMIT'); return out; }
+      catch (e) { db.exec('ROLLBACK'); throw e; }
+    },
     prepare(sql) {
       const st = db.prepare(sql);
       const bound = (args) => ({
@@ -31,7 +38,8 @@ export function d1(file = ':memory:') {
 }
 
 export function serve(port = 8787, file = ':memory:', origins = '*') {
-  const env = { DB: d1(file), ALLOWED_ORIGINS: origins };
+  // a fixed, NON-secret pepper for local testing only; the deployed Worker gets its own secret
+  const env = { DB: d1(file), ALLOWED_ORIGINS: origins, PIN_PEPPER: process.env.PIN_PEPPER || 'local-dev-pepper-NOT-SECRET-0123456789abcdef' };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);

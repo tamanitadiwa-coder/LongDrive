@@ -24,6 +24,14 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
   let timer = 0, inFlight = null, dirty = false, lastPush = 0;
 
   const me = () => storage.data.player;
+  // The server copy's revision this phone last merged. An upload is only
+  // accepted if it matches, so a phone that was offline (or lost its data)
+  // always takes in the newer server copy before replacing it. Kept outside
+  // the save so recording it doesn't trigger another save; if it's lost it
+  // reads 0, which only means "merge the server copy first" — the safe side.
+  const revKey = () => `longdrive.cloudRev.${me().id}`;
+  const getRev = () => { try { return Number(localStorage.getItem(revKey())) || 0; } catch (_) { return 0; } };
+  const setRev = (n) => { try { localStorage.setItem(revKey(), String(n)); } catch (_) {} };
   const signedIn = () => !!api && me().status === 'verified' && !!me().token && !!me().id;
 
   async function call(path, body, keepalive = false) {
@@ -53,17 +61,19 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
       dirty = false;
       set('syncing');
       try {
-        let bundle = storage.cloudBundle();
-        let r = await call('/v1/save', { playerId: me().id, token: me().token, bundle, progress: storage.progress() }, keepalive && bundle.length < 60000);
-        let result = 'ok';
-        if (r.status === 409 && r.body.error === 'behind' && r.body.bundle) {
-          // another phone got further: take its progress too, then upload the combination
-          storage.mergeCloud(r.body.bundle);
-          bundle = storage.cloudBundle();
-          r = await call('/v1/save', { playerId: me().id, token: me().token, bundle, progress: storage.progress() });
+        let result = 'ok', r = null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const bundle = storage.cloudBundle();
+          r = await call('/v1/save', { playerId: me().id, token: me().token, bundle, progress: storage.progress(), baseRev: getRev() },
+            keepalive && attempt === 0 && bundle.length < 60000);
+          if (r.status !== 409) break;
+          // the server copy is newer (another phone, or this one before it lost its
+          // data): take everything it has, then upload the combination
+          if (r.body.bundle) storage.mergeCloud(r.body.bundle);
+          setRev(r.body.rev || 0);
           result = 'merged';
         }
-        if (r.status === 200) { lastPush = Date.now(); st.pushes++; set('synced', { lastSync: Date.now(), rev: r.body.rev || st.rev, lastError: '' }); return result; }
+        if (r.status === 200) { setRev(r.body.rev); lastPush = Date.now(); st.pushes++; set('synced', { lastSync: Date.now(), rev: r.body.rev, lastError: '' }); return result; }
         if (r.status === 403) { signedOut(); return 'auth'; }
         dirty = true; set('error', { lastError: 'http ' + r.status }); return 'later';
       } catch (e) {
@@ -84,6 +94,7 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
       st.pulls++;
       let changed = false;
       if (r.body.bundle) changed = storage.mergeCloud(r.body.bundle).changed;
+      setRev(r.body.rev || 0);
       // the server's spelling of the name wins (renamed on another phone)
       if (r.body.handle && r.body.handle !== me().handle) { storage.setPlayer({ handle: r.body.handle, norm: r.body.norm }); changed = true; }
       set('synced', { lastSync: Date.now(), rev: r.body.rev || 0 });
@@ -118,6 +129,7 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
     get enabled() { return !!api; },
     get signedIn() { return signedIn(); },
     get status() { return st; },
+    get rev() { return getRev(); },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     push, pull, schedule,
     /** Upload right away (game over, after signing in). */

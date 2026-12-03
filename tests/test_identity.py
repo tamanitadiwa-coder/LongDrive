@@ -150,14 +150,26 @@ async def main():
             check('…offers to continue on this device', await ev("document.getElementById('wel-offline').offsetParent !== null"))
             await page.click('#wel-offline'); await page.wait_for_timeout(400)
             pl = await ev('LongDrive.storage.data.player')
-            check('continue on this device: playable now, name marked "to be checked online"', not await on() and pl['status'] == 'pending' and pl['handle'] == 'Comet_77'
-                  and 'checked online when you’re connected' in await ev('LongDrive.identity.describe()'))
+            check('continue on this device: playable now, name marked "reserve it when online"', not await on() and pl['status'] == 'pending' and pl['handle'] == 'Comet_77'
+                  and 'reserve it with a PIN when you’re online' in await ev('LongDrive.identity.describe()'))
+            stored = await ev("""(async () => { let all = JSON.stringify(Object.assign({}, localStorage));
+              const db = await new Promise((res) => { const q = indexedDB.open('longdrive'); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
+              if (db) { try { const rows = await new Promise((res) => { const g = db.transaction('saves').objectStore('saves').getAll(); g.onsuccess = () => res(g.result); g.onerror = () => res([]); }); all += JSON.stringify(rows); } catch (_) {} }
+              return all; })()""")
+            check('the PIN typed while offline is NOT kept anywhere on the phone (localStorage, IndexedDB history)', '5172' not in stored and 'pendingPin' not in stored)
             await page.click('#menu-play'); await page.wait_for_timeout(600)
             check('…and the game itself works without the registry', await ev('LongDrive.state.current') == 'playing')
             await page.keyboard.press('Escape'); await page.wait_for_timeout(200); await page.click('#btn-resume')
             await page.unroute(API + '/**')
             await ev("window.dispatchEvent(new Event('online'))"); await page.wait_for_timeout(900)
-            check('connection back: the pending name is registered automatically → verified', (await ev('LongDrive.storage.data.player'))['status'] == 'verified'
+            check('connection back mid-run: the run is NOT interrupted', not await on() and await ev('LongDrive.state.current') == 'playing')
+            await page.keyboard.press('Escape'); await page.wait_for_timeout(250); await page.click('#btn-menu-pause'); await page.wait_for_timeout(250)
+            if await ev("!!document.querySelector('#scr-confirm:not([hidden])')"): await page.click('#cf-yes')
+            await page.wait_for_timeout(900)
+            check('connection back: asked for a PIN to reserve the name (name filled in)', await on() and 'RESERVE' in await ev("document.getElementById('wel-title').textContent")
+                  and await ev("document.getElementById('wel-input').value") == 'Comet_77')
+            await page.fill('#wel-pin', '5172'); await page.click('#wel-confirm'); await page.wait_for_timeout(900)
+            check('…PIN entered → reserved online → verified', (await ev('LongDrive.storage.data.player'))['status'] == 'verified'
                   and http('GET', '/v1/handles/comet77')[1]['available'] is False)
             await ctx.close()
 

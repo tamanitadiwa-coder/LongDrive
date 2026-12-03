@@ -1,0 +1,31 @@
+{
+  "name": "longdrive-handles",
+  "description": "LongDrive online registry: unique driver names, PINs and cloud progress (Cloudflare Worker + D1, free plan).",
+  "private": true,
+  "type": "module",
+  "cloudflare": {
+    "label": "LongDrive names + progress",
+    "products": [
+      "Workers",
+      "D1"
+    ],
+    "bindings": {
+      "DB": {
+        "description": "The database for driver names, PINs and progress. Keep the suggested name."
+      },
+      "PIN_PEPPER": {
+        "description": "A long random secret (20+ characters) mixed into every PIN hash. Make one with your iPhone's Passwords app \u2192 New Password \u2192 Generate. Never change it later."
+      },
+      "ALLOWED_ORIGINS": {
+        "description": "The website allowed to use this Worker. Keep https://tamanitadiwa-coder.github.io"
+      }
+    }
+  },
+  "scripts": {
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "4.170.0"
+  }
+}

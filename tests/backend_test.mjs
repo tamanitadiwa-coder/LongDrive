@@ -1,12 +1,20 @@
 // Handle registry tests: the real worker code + real schema on SQLite
 // (the same engine as Cloudflare D1). Run: node tests/backend_test.mjs
 import { d1 } from '../backend/handles/dev-server.mjs';
-import worker from '../backend/handles/src/worker.js';
+const { default: worker } = await import(process.env.LONGDRIVE_WORKER === 'dist' ? '../backend/handles/dist/worker.js' : '../backend/handles/src/worker.js');
 import { validateHandle, normalizeHandle, validatePin } from '../js/core/handle-rules.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? '  [' + detail + ']' : ''}`); };
 
+// ---- the Worker's own copy of the rules must match the game's exactly
+{
+  const { readFileSync } = await import('node:fs');
+  const game = readFileSync(new URL('../js/core/handle-rules.js', import.meta.url), 'utf8');
+  const worker = readFileSync(new URL('../backend/handles/src/handle-rules.js', import.meta.url), 'utf8');
+  check('backend/handles/src/handle-rules.js is an exact copy of js/core/handle-rules.js (plus its 3-line header)',
+    worker.split('\n').slice(3).join('\n') === game, 'run: tools/sync-handle-rules.sh');
+}
 // ---- rules
 const ok = (h) => validateHandle(h).ok;
 check('valid names accepted', ['NightRider', 'Night_Rider', 'night.rider', 'Tadiwa', 'ZA-Racer9', 'abc', 'A234567890123456'].every(ok));
@@ -23,7 +31,8 @@ check('PIN: exactly 4 digits', pinOk('4827') && pinOk('0947') && !pinOk('482') &
 check('PIN: the ones people guess first are refused (same digit, runs, pairs)', !pinOk('0000') && !pinOk('1234') && !pinOk('9876') && !pinOk('1212') && !pinOk('7777'));
 
 // ---- server
-const env = { DB: d1(), ALLOWED_ORIGINS: 'https://tamanitadiwa-coder.github.io' };
+const PEPPER = 'test-pepper-0123456789abcdef0123456789abcdef';
+const env = { DB: d1(), ALLOWED_ORIGINS: 'https://tamanitadiwa-coder.github.io', PIN_PEPPER: PEPPER };
 const call = async (method, path, body, origin = 'https://tamanitadiwa-coder.github.io') => {
   const r = await worker.fetch(new Request('https://h.example' + path, {
     method, headers: { 'Content-Type': 'application/json', Origin: origin }, body: body ? JSON.stringify(body) : undefined,
@@ -85,20 +94,33 @@ check('rename for an unknown player → refused', r.status === 403);
 const bundle = (dist, extra = '') => JSON.stringify({ app: 'LongDrive', kind: 'progress', save: `{"career":{"distance":${dist}}}`, extra });
 r = await call('POST', '/v1/load', { playerId: P1, token: tok1 });
 check('load before any upload: signed in, no copy yet', r.status === 200 && r.body.bundle === null && r.body.handle === 'Midnight');
-r = await call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: bundle(5000), progress: 5000 });
+r = await call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: bundle(5000), progress: 5000, baseRev: 0 });
 check('upload progress with the device token', r.status === 200 && r.body.rev === 1);
-r = await call('POST', '/v1/save', { playerId: P1, token: 'x'.repeat(43), bundle: bundle(9000), progress: 9000 });
+r = await call('POST', '/v1/save', { playerId: P1, token: 'x'.repeat(43), bundle: bundle(9000), progress: 9000, baseRev: 1 });
 check('upload with a wrong token refused (403), nothing changed', r.status === 403 && env.DB.raw.prepare('SELECT progress FROM saves WHERE player_id = ?').get(P1).progress === 5000);
-r = await call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: bundle(3000), progress: 3000 });
-check('an older copy never replaces one with more progress (409 behind + server copy)', r.status === 409 && r.body.error === 'behind' && r.body.bundle === bundle(5000));
-r = await call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: 'x'.repeat(70 * 1024), progress: 9e9 });
+r = await call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: bundle(9000), progress: 9000, baseRev: 0 });
+check('a phone that hasn’t merged the latest server copy (old baseRev) is refused — even with MORE progress — and gets the server copy',
+  r.status === 409 && r.body.error === 'stale' && r.body.bundle === bundle(5000) && r.body.rev === 1 && env.DB.raw.prepare('SELECT progress FROM saves WHERE player_id = ?').get(P1).progress === 5000);
+r = await call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: bundle(9000), progress: 9000 });
+check('an upload with no revision at all is refused the same way', r.status === 409 && r.body.error === 'stale');
+r = await call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: bundle(3000), progress: 3000, baseRev: 1 });
+check('an older copy never replaces one with more progress, even with the right revision (409 behind)', r.status === 409 && r.body.error === 'behind' && r.body.bundle === bundle(5000));
+// two phones upload at the same moment from the same revision: exactly one wins, the other must merge
+const race = await Promise.all([6100, 6200, 6300].map((d) => call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: bundle(d), progress: d, baseRev: 1 })));
+check('simultaneous uploads from the same revision: exactly one is written, the others told to merge first',
+  race.filter((x) => x.status === 200).length === 1 && race.filter((x) => x.status === 409 && x.body.error === 'stale').length === 2
+  && env.DB.raw.prepare('SELECT rev FROM saves WHERE player_id = ?').get(P1).rev === 2, race.map((x) => x.status).join(','));
+const won = env.DB.raw.prepare('SELECT bundle FROM saves WHERE player_id = ?').get(P1).bundle;
+env.DB.raw.prepare('UPDATE saves SET bundle = ?, progress = 5000, rev = 1 WHERE player_id = ?').run(bundle(5000), P1); // back to the earlier state for the next checks
+check('(the winner of the race was one of the three copies)', [6100, 6200, 6300].some((d) => won === bundle(d)));
+r = await call('POST', '/v1/save', { playerId: P1, token: tok1, bundle: 'x'.repeat(70 * 1024), progress: 9e9, baseRev: 1 });
 check('oversized progress copy refused', r.status === 400);
 // a wiped phone: sign back in with name + PIN
 r = await call('POST', '/v1/restore', { handle: 'MIDNIGHT', pin: '4827' });
 const tok2 = r.body.token;
 check('restore with name (any case) + right PIN: same player, new device token, progress returned',
   r.status === 200 && r.body.playerId === P1 && r.body.handle === 'Midnight' && tok2 && tok2 !== tok1 && r.body.bundle === bundle(5000));
-r = await call('POST', '/v1/save', { playerId: P1, token: tok2, bundle: bundle(6000), progress: 6000 });
+r = await call('POST', '/v1/save', { playerId: P1, token: tok2, bundle: bundle(6000), progress: 6000, baseRev: 1 });
 const r1 = await call('POST', '/v1/load', { playerId: P1, token: tok1 });
 check('both devices stay signed in and see the same progress', r.status === 200 && r1.status === 200 && r1.body.bundle === bundle(6000) && r1.body.rev === 2);
 r = await call('POST', '/v1/restore', { handle: 'Nobody_Here', pin: '4827' });
@@ -122,6 +144,43 @@ r = await call('POST', '/v1/pin', { playerId: P1, token: 'nope-nope-nope-nope-no
 check('changing the PIN needs a signed-in device', r.status === 403);
 const pins = env.DB.raw.prepare('SELECT pin_hash, pin_salt FROM handles').all();
 check('PINs are stored only salted + hashed', pins.every((x) => /^[0-9a-f]{64}$/.test(x.pin_hash) && x.pin_salt.length >= 16) && !JSON.stringify(pins).includes('3141'));
+// the secret pepper: a stolen database alone can't be used to try PINs
+{
+  const row = env.DB.raw.prepare('SELECT pin_salt, pin_hash FROM handles WHERE player_id = ?').get(P1);
+  const { createHash, createHmac } = await import('node:crypto');
+  const plain = createHash('sha256').update(`${row.pin_salt}:3141`).digest('hex');
+  const withPepper = createHmac('sha256', PEPPER).update(`${row.pin_salt}:3141`).digest('hex');
+  check('PIN hash is HMAC-SHA256 with the Worker secret: not reproducible from the database alone', row.pin_hash === withPepper && row.pin_hash !== plain);
+  let found = 0;
+  for (let i = 0; i < 10000; i++) if (createHash('sha256').update(`${row.pin_salt}:${String(i).padStart(4, '0')}`).digest('hex') === row.pin_hash) found++;
+  check('…trying all 10,000 PINs against a stolen database (without the secret) finds nothing', found === 0);
+}
+const noPep = { DB: env.DB, ALLOWED_ORIGINS: '*' };
+const np = async (path, body) => { const x = await worker.fetch(new Request('https://h.example' + path, { method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined }), noPep); return { status: x.status, body: await x.json() }; };
+r = await np('/v1/health');
+check('health shows when the PIN secret is missing (ready: false)', r.status === 200 && r.body.ok === true && r.body.ready === false);
+r = await np('/v1/handles', { handle: 'NoSecret', playerId: P2, pin: '5038' });
+const r2 = await np('/v1/restore', { handle: 'Midnight', pin: '3141' });
+check('without the secret the Worker refuses to claim names or check PINs (no weak fallback)', r.status === 503 && r2.status === 503);
+check('health: ready when the secret is set', (await call('GET', '/v1/health')).body.ready === true);
+{
+  const ex = { DB: env.DB, ALLOWED_ORIGINS: '*', PIN_PEPPER: 'paste-a-long-random-secret-here' };
+  const x = await worker.fetch(new Request('https://h.example/v1/health'), ex);
+  check('the public example value is never accepted as the secret (left unchanged by mistake → not ready)', (await x.json()).ready === false);
+  const short = await worker.fetch(new Request('https://h.example/v1/health'), { ...ex, PIN_PEPPER: 'short-secret' });
+  check('a too-short secret is not accepted either', (await short.json()).ready === false);
+}
+// delete an account
+{
+  let x = await call('POST', '/v1/handles', { handle: 'Temp_Driver', playerId: 'tmp1-0000-0000-0000-000000000009', pin: '2580' });
+  const t = x.body.token;
+  await call('POST', '/v1/save', { playerId: 'tmp1-0000-0000-0000-000000000009', token: t, bundle: bundle(10), progress: 10, baseRev: 0 });
+  x = await call('POST', '/v1/account/delete', { playerId: 'tmp1-0000-0000-0000-000000000009', token: t, pin: '9999' });
+  check('delete account with the wrong PIN refused', x.status === 403 && (await call('GET', '/v1/handles/temp_driver')).body.available === false);
+  x = await call('POST', '/v1/account/delete', { playerId: 'tmp1-0000-0000-0000-000000000009', token: t, pin: '2580' });
+  const left = ['handles', 'tokens', 'saves'].map((tb) => env.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${tb} WHERE player_id = ?`).get('tmp1-0000-0000-0000-000000000009').n);
+  check('delete account (device + PIN): name free again, progress and sign-ins gone', x.status === 200 && (await call('GET', '/v1/handles/temp_driver')).body.available === true && left.every((n) => n === 0), left.join(','));
+}
 
 // transport
 r = await call('OPTIONS', '/v1/handles');
@@ -135,5 +194,5 @@ check('oversized body refused', r.status === 400);
 const tokens = env.DB.raw.prepare('SELECT token_hash FROM tokens').all();
 check('tokens are stored only as SHA-256 hashes', tokens.every((t) => /^[0-9a-f]{64}$/.test(t.token_hash)) && !tokens.some((t) => t.token_hash === tok1));
 
-console.log(`\n${pass}/${pass + fail} passed  (real worker + real schema on SQLite; not the deployed Cloudflare service)`);
+console.log(`\n${pass}/${pass + fail} passed  (${process.env.LONGDRIVE_WORKER === 'dist' ? 'single-file bundle dist/worker.js' : 'src/worker.js'} + real migrations on SQLite; not the deployed Cloudflare service)`);
 process.exit(fail ? 1 : 0);

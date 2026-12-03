@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>LongDrive · Worker check</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: calc(env(safe-area-inset-top, 0px) + 20px) 18px 40px; background: #05070b; color: #dfe6ee;
+    font: 15px/1.45 -apple-system, system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 20px; color: #fff; }
+  p { margin: 0 0 12px; color: #9aa7b6; }
+  label { display: block; margin: 14px 0 6px; font-size: 13px; color: #9aa7b6; }
+  input { box-sizing: border-box; width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #1e2a3a; background: #0b0f17;
+    color: #fff; font: 16px ui-monospace, Menlo, monospace; }
+  button { margin-top: 12px; width: 100%; padding: 14px; border: 0; border-radius: 10px; background: #6fe3ff; color: #04121a;
+    font: 700 16px system-ui, sans-serif; }
+  button:disabled { opacity: .5; }
+  ol { margin: 18px 0 0; padding: 0; list-style: none; }
+  li { padding: 8px 0; border-bottom: 1px solid #111824; font-size: 14px; }
+  li b { display: inline-block; width: 44px; }
+  .ok b { color: #b6ff3b; } .bad b { color: #ff8a8a; }
+  .detail { display: block; margin-left: 44px; color: #6b7686; font-size: 12px; }
+  #sum { margin-top: 16px; padding: 14px; border-radius: 10px; background: #0b0f17; font-weight: 700; display: none; }
+  #sum.ok { display: block; color: #b6ff3b; border: 1px solid #3a5a10; }
+  #sum.bad { display: block; color: #ff8a8a; border: 1px solid #5a1e1e; }
+</style>
+</head>
+<body>
+<h1>LongDrive · Worker check</h1>
+<p>Tests your deployed name + progress Worker from this website, the way the game uses it. It creates two throwaway drivers called “Chk_…”, deletes the first, and never touches real players.</p>
+<label for="api">Worker address</label>
+<input id="api" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://longdrive-handles.yourname.workers.dev">
+<button id="run" type="button">Run the check</button>
+<div id="sum"></div>
+<ol id="out"></ol>
+<script type="module">
+  import { runChecks } from './backend/handles/check/registry-check.js';
+  import { CONFIG } from './js/config.js';
+  const $ = (id) => document.getElementById(id);
+  const q = new URLSearchParams(location.search).get('api');
+  $('api').value = q || CONFIG.online.handleApi || '';
+  $('run').onclick = async () => {
+    const api = $('api').value.trim();
+    if (!/^https?:\/\//.test(api)) { $('api').focus(); return; }
+    $('run').disabled = true; $('out').innerHTML = ''; $('sum').className = ''; $('sum').textContent = '';
+    const res = await runChecks(api, {
+      onResult: (r) => {
+        const li = document.createElement('li');
+        li.className = r.ok ? 'ok' : 'bad';
+        li.innerHTML = `<b>${r.ok ? 'PASS' : 'FAIL'}</b>`;
+        li.appendChild(document.createTextNode(r.name));
+        if (r.detail) { const d = document.createElement('span'); d.className = 'detail'; d.textContent = r.detail; li.appendChild(d); }
+        $('out').appendChild(li);
+      },
+    });
+    $('sum').className = res.failed ? 'bad' : 'ok';
+    $('sum').textContent = res.failed
+      ? `${res.failed} of ${res.passed + res.failed} checks failed — the Worker is NOT ready. Screenshot this page and send it to Claude.`
+      : `All ${res.passed} checks passed on ${new Date().toLocaleString()} — the deployed Worker works from this website.`;
+    $('run').disabled = false;
+  };
+</script>
+</body>
+</html>

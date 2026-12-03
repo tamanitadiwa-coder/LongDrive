@@ -141,7 +141,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
       // never pretend it was reserved — offer to keep it on this device instead
       lastNetworkFail = raw;
       offlineBtn.classList.add('on');
-      note.textContent = 'You can keep this name on this device and play now. It will be reserved automatically the next time you’re online (if someone took it first, you’ll be asked to pick another).';
+      note.textContent = 'You can keep this name on this device and play now. Next time you’re online you’ll be asked for a PIN to reserve it (if someone took it first, you’ll pick another). Your PIN isn’t stored on this phone.';
     }
     input.focus({ preventScroll: true });
   }
@@ -171,7 +171,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
   });
   cancelBtn.addEventListener('click', () => close(false));
   offlineBtn.addEventListener('click', () => {
-    const r = identity.keepPending(lastNetworkFail || input.value, pinInput.value);
+    const r = identity.keepPending(lastNetworkFail || input.value);
     if (r.ok) close(true);
     else setMsg(r.message, 'bad');
   });

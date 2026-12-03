@@ -1,3 +1,7 @@
 tests/out/
 __pycache__/
 *.pyc
+# Cloudflare Worker (backend/handles): local secrets, packages, local database
+backend/handles/.dev.vars
+backend/handles/node_modules/
+backend/handles/.wrangler/

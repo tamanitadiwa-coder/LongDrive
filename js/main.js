@@ -132,6 +132,9 @@ const welcome = createWelcome(document.getElementById('ui'), {
     else if (done) hud.toast(identity.player.status === 'verified' ? `Driver · ${identity.player.handle}` : `Driver · ${identity.player.handle} · saved on this device`);
     if (done && identity.player.status === 'verified') cloud.now();
     if (!done && mode === 'reserve') markReserveAsked();
+    // kept on this phone because the registry couldn't be reached: don't ask
+    // again straight away — syncName() asks once the connection is back
+    if (done && identity.player.status === 'pending') markReserveAsked();
     if (reopenSettings) { reopenSettings = false; hud.openSound(true); }
     showMenuIfReady();
   },
@@ -152,7 +155,7 @@ const RESERVE_KEY = 'longdrive.reserveAsked';
 function markReserveAsked() { try { localStorage.setItem(RESERVE_KEY, String(Date.now())); } catch (_) {} }
 function shouldAskReserve() {
   const p = identity.player;
-  if (!identity.online || !p.handle || p.status === 'verified' || (p.status === 'pending' && p.pendingPin)) return false;
+  if (!identity.online || !p.handle || p.status === 'verified' || (typeof navigator !== 'undefined' && navigator.onLine === false)) return false;
   let t = 0;
   try { t = Number(localStorage.getItem(RESERVE_KEY)) || 0; } catch (_) {}
   return Date.now() - t > 20 * 3600 * 1000;
@@ -181,9 +184,17 @@ function showMenuIfReady() {
   if (!welcome.isOpen && !hud.confirmOpen && shouldAskReserve()) { markReserveAsked(); welcome.open('reserve'); }
 }
 // A name chosen offline is registered as soon as the game is online again.
+let reserveAskedThisSession = false, reserveDue = false;
+/** Never during a run: the question waits for the menu. */
+function askReserveIfDue() {
+  if (!reserveDue || !state.is(STATES.READY) || welcome.isOpen || hud.confirmOpen || splashOpen) return;
+  reserveDue = false; reserveAskedThisSession = true; markReserveAsked();
+  welcome.open('reserve');
+}
 async function syncName() {
   const r = await identity.syncPending();
-  if (r === 'verified') { refreshPlayer(); hud.toast(`Name reserved · ${identity.player.handle}`); cloud.now(); }
+  // connection back and the name is still free: ask for the PIN once this session
+  if (r === 'pin' && !reserveAskedThisSession) { reserveDue = true; askReserveIfDue(); }
   if (r === 'taken') {
     refreshPlayer();
     hud.toast('Someone reserved your name first — please pick another');
@@ -548,6 +559,7 @@ function handleAction(a) {
 state.onChange((next, prev) => {
   hud.setState(next);
   if (next !== STATES.PLAYING) touchFx.clear();
+  if (next === STATES.READY) setTimeout(askReserveIfDue, 400);
   // Sound follows the game state: pause fades it out, a new run restarts
   // the engine, leaving a run without a crash stops every game sound.
   if (next === STATES.PLAYING && prev === STATES.PAUSED) audio.resume();
