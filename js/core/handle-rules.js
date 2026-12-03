@@ -56,3 +56,23 @@ export function validateHandle(raw) {
   if (BLOCKED.some((w) => plain.includes(w) || norm.includes(w))) return fail('blocked', 'That name isn’t allowed — try another.');
   return { ok: true, handle, norm };
 }
+
+// ---- PIN (protects a name and its online progress) ----------------------
+export const PIN_LENGTH = 4;
+
+/**
+ * validatePin('4827') → { ok: true, pin } · { ok: false, code, message }
+ * Refuses the PINs people guess first (same digit, straight runs, pairs).
+ */
+export function validatePin(raw) {
+  const pin = String(raw == null ? '' : raw).trim();
+  const fail = (code, message) => ({ ok: false, code, message });
+  if (!pin) return fail('pin_empty', 'Choose a 4-digit PIN.');
+  if (!/^\d+$/.test(pin)) return fail('pin_digits', 'Numbers only.');
+  if (pin.length !== PIN_LENGTH) return fail('pin_length', 'Exactly 4 digits.');
+  const d = [...pin].map(Number);
+  const step = d[1] - d[0];
+  const run = (step === 1 || step === -1 || step === 0) && d.every((x, i) => !i || x - d[i - 1] === step);
+  if (run || (pin[0] === pin[2] && pin[1] === pin[3])) return fail('pin_easy', 'Too easy to guess — try another PIN.');
+  return { ok: true, pin };
+}

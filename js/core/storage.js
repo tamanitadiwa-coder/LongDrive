@@ -83,7 +83,8 @@ function defaults(schemaVersion) {
       handle: '',        // as typed, e.g. Night_Rider
       norm: '',          // for uniqueness (lower-case, no separators)
       status: 'none',    // none | local (this device only) | pending (to be checked online) | verified (reserved online)
-      token: '',         // proof of ownership for renames (online registry); this device only
+      token: '',         // this device's sign-in for the online registry (renames, cloud copy); never uploaded
+      pendingPin: '',    // PIN chosen while offline, until the name is registered online; then cleared
       since: 0,          // when the current handle was confirmed
       previous: '',      // last handle before a change
     },
@@ -642,6 +643,49 @@ export function createStorage({ key, schemaVersion, maxGhostCapacity = 3, garage
         return ok || dbp ? { ok: true, message: 'Progress restored.' } : { ok: false, message: 'Unable to save the restored progress.' };
       } catch (e) {
         return { ok: false, message: 'That file couldn’t be read — progress was not changed.' };
+      }
+    },
+
+    // ---- Cloud copy (online registry; js/core/cloud.js) ----
+    /** "How far along" — the server never lets a copy with less replace one with more. */
+    progress() { return progressOf(data); },
+    /** The save as uploaded: this device's sign-in token and any pending PIN are left out. */
+    cloudBundle() {
+      const copy = JSON.parse(JSON.stringify(data));
+      copy.player.token = '';
+      copy.player.pendingPin = '';
+      const text = seal(copy);
+      return JSON.stringify({ app: 'LongDrive', kind: 'progress', format: 1, handle: data.player.handle, save: text, sum: checksum(text), prefs: readPrefs() });
+    },
+    /**
+     * Combine the cloud copy with this device's progress. Nothing earned is
+     * ever lost: distances, records, cars and paints take the best of both;
+     * choices (car, paint, settings) come from whichever copy was saved last.
+     * This device's sign-in (player id, token) is kept unless keepPlayer is false.
+     * → { ok, changed, fresh }   (fresh: this device had no progress of its own)
+     */
+    mergeCloud(bundleText, { keepPlayer = true } = {}) {
+      try {
+        const obj = typeof bundleText === 'string' ? JSON.parse(bundleText) : bundleText;
+        if (!isPlainObject(obj) || obj.app !== 'LongDrive' || typeof obj.save !== 'string' || obj.sum !== checksum(obj.save)) return { ok: false, changed: false };
+        const remote = parseSave(obj.save, schemaVersion);
+        validate(remote, maxGhostCapacity);
+        const before = seal(data);
+        const local = JSON.parse(JSON.stringify(data));
+        const fresh = progressOf(local) === 0;
+        const remoteNewer = fresh || (remote.meta.savedAt || 0) > (local.meta.savedAt || 0);
+        const merged = remoteNewer ? mergeBest(remote, local) : mergeBest(local, remote);
+        if (keepPlayer && local.player.handle) merged.player = local.player;
+        validate(merged, maxGhostCapacity);
+        data = merged;
+        if (fresh && isPlainObject(obj.prefs)) {
+          for (const k of PREF_KEYS) if (typeof obj.prefs[k] === 'string') { try { localStorage.setItem(k, obj.prefs[k]); } catch (_) {} }
+        }
+        const changed = seal(data) !== before;
+        if (changed) save();
+        return { ok: true, changed, fresh };
+      } catch (_) {
+        return { ok: false, changed: false };
       }
     },
 

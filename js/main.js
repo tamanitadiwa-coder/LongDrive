@@ -18,6 +18,7 @@ import { createGame } from './game/game.js';
 import { createHud } from './ui/hud.js';
 import { createGarage } from './ui/garage.js';
 import { createIdentity } from './core/identity.js';
+import { createCloud } from './core/cloud.js';
 import { createWelcome } from './ui/welcome.js';
 import { homeScreenSteps, createInstallHelp } from './ui/install.js';
 import { createHaptics } from './core/haptics.js';
@@ -37,6 +38,10 @@ const audio = createAudio({ version: CONFIG.version, music: CONFIG.music, mix: C
 const isLocalHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const ONLINE = { ...CONFIG.online, handleApi: (isLocalHost && window.__LONGDRIVE_HANDLE_API__) || CONFIG.online.handleApi };
 const identity = createIdentity({ storage, cfg: ONLINE });
+// Progress kept online with a reserved name (iPhone Safari can delete website
+// data after ~7 days away; this is what brings it back). Off until the
+// registry is deployed (CONFIG.online.handleApi).
+const cloud = createCloud({ storage, identity, cfg: ONLINE });
 // Vibration: controller rumble / Android phone vibration where the browser has it (never on iPhone Safari).
 const haptics = createHaptics({
   getPad: () => {
@@ -105,6 +110,7 @@ const hud = createHud(document.getElementById('ui'), {
   onInstall: () => { if (state.is(STATES.READY) || state.is(STATES.PAUSED)) install.open(); },
   getRecords: () => recordRows(),
   onChangeName: () => { hud.openSound(false); reopenSettings = true; welcome.open('change'); },
+  onIdentity: (m) => { hud.openSound(false); reopenSettings = true; welcome.open(m); },
   onExport: () => exportProgress(),
   onRestoreFile: (f) => restoreProgress(f),
 });
@@ -114,14 +120,43 @@ let reopenSettings = false;
 const welcome = createWelcome(document.getElementById('ui'), {
   identity,
   onUi: (k) => audio.ui(k),
-  onDone: (done) => {
+  onDone: (done, mode) => {
     refreshPlayer();
-    if (done) hud.toast(identity.player.status === 'verified' ? `Driver · ${identity.player.handle}` : `Driver · ${identity.player.handle} · saved on this device`);
+    if (done && mode === 'restore') {
+      // signed back in: start fresh with the combined progress
+      hud.toast(`Welcome back · ${identity.player.handle}`);
+      cloud.now().finally(() => setTimeout(() => location.reload(), 700));
+      return;
+    }
+    if (done && mode === 'pin') { hud.toast('PIN changed'); }
+    else if (done) hud.toast(identity.player.status === 'verified' ? `Driver · ${identity.player.handle}` : `Driver · ${identity.player.handle} · saved on this device`);
+    if (done && identity.player.status === 'verified') cloud.now();
+    if (!done && mode === 'reserve') markReserveAsked();
     if (reopenSettings) { reopenSettings = false; hud.openSound(true); }
     showMenuIfReady();
   },
 });
-function refreshPlayer() { hud.setPlayer(identity.player.handle, identity.describe()); }
+function refreshPlayer() {
+  hud.setPlayer(identity.player.handle, identity.describe());
+  const p = identity.player, on = identity.online;
+  hud.setSaveOnline(on && p.status === 'verified' && !!p.token);
+  hud.setPlayerActions({
+    reserve: on && !!p.handle && p.status !== 'verified',
+    pin: on && p.status === 'verified' && !!p.token,
+    signin: on && (p.status !== 'verified' || !p.token),
+  });
+}
+// A name kept only on this phone (chosen before online names existed, or
+// offline): offer to reserve it with a PIN — at most once a day if "Later".
+const RESERVE_KEY = 'longdrive.reserveAsked';
+function markReserveAsked() { try { localStorage.setItem(RESERVE_KEY, String(Date.now())); } catch (_) {} }
+function shouldAskReserve() {
+  const p = identity.player;
+  if (!identity.online || !p.handle || p.status === 'verified' || (p.status === 'pending' && p.pendingPin)) return false;
+  let t = 0;
+  try { t = Number(localStorage.getItem(RESERVE_KEY)) || 0; } catch (_) {}
+  return Date.now() - t > 20 * 3600 * 1000;
+}
 refreshPlayer();
 /** The menu stays covered until the player has a name. */
 let unreadableNotice = false;
@@ -142,12 +177,13 @@ function showMenuIfReady() {
   }
   // automated tests of OTHER features skip the name screen (localhost only)
   if (identity.needsHandle && isLocalHost && window.__LONGDRIVE_TEST_PLAYER__) { identity.keepPending(window.__LONGDRIVE_TEST_PLAYER__); refreshPlayer(); return; }
-  if (identity.needsHandle && !welcome.isOpen) welcome.open('first');
+  if (identity.needsHandle && !welcome.isOpen) { welcome.open('first'); return; }
+  if (!welcome.isOpen && !hud.confirmOpen && shouldAskReserve()) { markReserveAsked(); welcome.open('reserve'); }
 }
 // A name chosen offline is registered as soon as the game is online again.
 async function syncName() {
   const r = await identity.syncPending();
-  if (r === 'verified') { refreshPlayer(); hud.toast(`Name reserved · ${identity.player.handle}`); }
+  if (r === 'verified') { refreshPlayer(); hud.toast(`Name reserved · ${identity.player.handle}`); cloud.now(); }
   if (r === 'taken') {
     refreshPlayer();
     hud.toast('Someone reserved your name first — please pick another');
@@ -541,6 +577,7 @@ function onGameOver(result) {
   const newCars = storage.unlockByDistance().map((id) => carById(id).name);
   const newPaints = storage.lastNewPaints.map((id) => GARAGE.paints[id].name);
   lastResult = { ...result, isNew: rec.isBest, duplicate: rec.duplicate, capacity: cap, unlocked, newCars, newPaints };
+  cloud.schedule(true); // keep the online copy current after every run
   hud.gameOver(result, Math.max(prevBest, storage.data.best), rec.isBest, { unlocked, capacity: cap, line: careerLine(cap), newCars, newPaints });
   haptics.fire('over');
   if (newCars.length || newPaints.length) setTimeout(() => haptics.fire('unlock'), 700);
@@ -608,7 +645,7 @@ const debug = isDebugEnabled()
   : null;
 
 if (debug) {
-  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, identity, welcome, install, haptics, get game() { return game; }, get lastResult() { return lastResult; } };
+  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, identity, welcome, install, haptics, cloud, get game() { return game; }, get lastResult() { return lastResult; } };
 }
 
 // ---------- Lifecycle ----------
@@ -747,6 +784,11 @@ async function boot() {
     if (!splash) showMenuIfReady();
     audio.autostart();          // music fades in now if the browser allows it; otherwise on the first tap
     syncName();
+    // bring in progress made on another phone (merged — nothing earned is lost)
+    cloud.pull().then(async (r) => {
+      if (r.changed) { refreshPlayer(); hud.setHaptics(storage.data.settings.haptics !== false, haptics.support()); if (state.is(STATES.READY)) await applyCar(); }
+      if (r.result === 'auth') { refreshPlayer(); hud.toast('Sign in again with your name + PIN (Settings)'); }
+    });
   } catch (err) {
     const show = window.__LONGDRIVE_SHOW__;
     if (splash) splash.remove(); // never hide an error behind the opening

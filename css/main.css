@@ -1414,7 +1414,7 @@ input[type='range'].pad-focus {
 .confirm-open #scr-pause { opacity: 0 !important; visibility: hidden !important; }
 .wel-mark { font-size: 38px; margin-bottom: 10px; }
 .wel-form { width: min(300px, 84vw); margin: 4px 0 0; }
-#wel-input {
+#wel-input, #wel-pin {
   pointer-events: auto;
   -webkit-user-select: text;
   user-select: text;
@@ -1437,16 +1437,26 @@ input[type='range'].pad-focus {
   outline: none;
   caret-color: var(--ice);
 }
-#wel-input:focus { box-shadow: inset 0 0 0 2px var(--ice); background: rgba(111, 227, 255, 0.06); }
+#wel-input:focus, #wel-pin:focus { box-shadow: inset 0 0 0 2px var(--ice); background: rgba(111, 227, 255, 0.06); }
 #wel-input::placeholder { color: rgba(184, 188, 194, 0.35); }
-#wel-input[readonly] { opacity: 0.6; }
+#wel-input[readonly], #wel-pin[readonly] { opacity: 0.6; }
 .wel-msg { min-height: 16px; margin: 0; font-size: 12px; letter-spacing: 0.06em; color: rgba(184, 188, 194, 0.85); text-align: center; }
 .wel-msg[data-tone='ok'] { color: var(--ice); }
 .wel-msg[data-tone='bad'] { color: #ff8a8a; }
 .wel-row { display: grid; grid-template-columns: 1fr; gap: 8px; width: min(300px, 84vw); }
 #scr-welcome.change .wel-row { grid-template-columns: 1fr 1fr; }
 #wel-cancel { display: none; }
-#scr-welcome.change #wel-cancel { display: block; }
+#scr-welcome.change #wel-cancel, #scr-welcome.reserve #wel-cancel { display: block; }
+#scr-welcome.reserve .wel-row { grid-template-columns: 1fr; }
+#wel-pin { display: none; margin-top: 8px; letter-spacing: 0.5em; text-indent: 0.5em; }
+#wel-pin::placeholder { letter-spacing: 0.06em; text-indent: 0; font-size: 16px; }
+#scr-welcome.pin #wel-pin { display: block; }
+#scr-welcome.pinonly #wel-input { display: none; }
+#scr-welcome.pinonly #wel-pin { margin-top: 0; }
+#scr-welcome.restore #wel-suggest, #scr-welcome.reserve #wel-suggest { display: none; }
+#scr-welcome.restore .wel-row { display: none; }
+.wel-switch { width: min(300px, 84vw); margin-top: 2px; }
+.wel-switch[hidden] { display: none; }
 .wel-row .btn, #wel-confirm, .wel-offline { min-width: 0; width: min(300px, 84vw); }
 .wel-row .btn { width: 100%; }
 .wel-offline { display: none; }
@@ -1618,3 +1628,4 @@ html.dev .dev-only:not(.snd-tests) { display: block !important; }
 }
 .save-card .set-install { margin-top: 4px; }
 .wel-save { color: var(--ice, #6fe3ff); opacity: .85; margin-top: 4px; }
+.save-card .save-online { color: var(--ice, #6fe3ff); }

@@ -4,7 +4,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE   # same sub-path as GitHub Pages
-VER = '0.6.2'
+VER = '0.7.0'
 CACHE = f'longdrive-v{VER}'
 results = []
 
@@ -58,7 +58,7 @@ async def main():
         vers |= set(re.findall(r"longdrive-v([0-9.]+)", open(ROOT + '/sw.js').read()))
         check('release: one version everywhere (index, config, sw)', vers == {VER}, str(vers))
         mods = await ev("performance.getEntriesByType('resource').map(e=>e.name).filter(n=>n.includes('/js/'))")
-        check('all 30 modules loaded via versioned ?v= addresses', len(mods) == 30 and all(m.endswith('?v=' + VER) for m in mods), str(len(mods)))
+        check('all 31 modules loaded via versioned ?v= addresses', len(mods) == 31 and all(m.endswith('?v=' + VER) for m in mods), str(len(mods)))
         man = await ev("fetch(document.querySelector('link[rel=manifest]').href).then(r=>r.json())")
         check('manifest: LongDrive, portrait, standalone', man['name'] == 'LongDrive' and man['orientation'] == 'portrait' and man['display'] == 'standalone')
         check('fonts: Saira loaded', await ev("document.fonts.check('italic 800 20px Saira')"))
@@ -260,7 +260,7 @@ async def main():
         scope = await ev('navigator.serviceWorker.getRegistration().then(r=>r.scope)')
         check('sw: scope is /LongDrive/', scope.endswith('/LongDrive/'), scope)
         cached = await ev(f"caches.open('{CACHE}').then(c=>c.keys()).then(k=>k.length)")
-        check('sw: all 140 core files cached (code, art, sound, garage, fonts)', cached == 140, str(cached))
+        check('sw: all 141 core files cached (code, art, sound, garage, fonts)', cached == 141, str(cached))
         await ctx.set_offline(True)
         await page.goto(BASE + '?sw=1&debug=1'); await page.wait_for_timeout(1800)
         check('offline: game loads, art decodes, start screen ready', await ev("!!window.LongDrive && LongDrive.state.current === 'ready' && !!LongDrive.game") and not errors, '; '.join(errors))

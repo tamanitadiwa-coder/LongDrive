@@ -11,10 +11,14 @@
 //                      this device and the game says so plainly
 // The game never says a name is available or reserved when it could not
 // actually ask the server.
+//
+// With the online registry, a name is protected by a 4-digit PIN. The PIN is
+// only typed when claiming a name and when signing in on a phone that has no
+// sign-in (new phone, or Safari deleted the website's data): restore().
 
-import { validateHandle, normalizeHandle, HANDLE_MIN, HANDLE_MAX } from './handle-rules.js';
+import { validateHandle, normalizeHandle, validatePin, HANDLE_MIN, HANDLE_MAX, PIN_LENGTH } from './handle-rules.js';
 
-export { validateHandle, normalizeHandle, HANDLE_MIN, HANDLE_MAX };
+export { validateHandle, normalizeHandle, validatePin, HANDLE_MIN, HANDLE_MAX, PIN_LENGTH };
 
 const ADJ = ['Night', 'Midnight', 'Silver', 'Ice', 'Neon', 'Ghost', 'Apex', 'Rapid', 'Coastal', 'Dark', 'Swift', 'Velvet', 'Chrome', 'Lunar', 'Atlas'];
 const NOUN = ['Rider', 'Driver', 'Racer', 'Runner', 'Drift', 'Comet', 'Falcon', 'Fox', 'Wolf', 'Lane', 'Pilot', 'Arrow', 'Kestrel', 'Viper', 'Storm'];
@@ -106,9 +110,15 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
      *   !ok + 'network'  couldn't reach the registry: nothing saved; the screen
      *                    may offer keepPending() to continue on this device
      */
-    async register(raw) {
+    async register(raw, pinRaw) {
       const v = validateHandle(raw);
       if (!v.ok) return { ok: false, code: v.code, message: v.message };
+      let pin = '';
+      if (api) {
+        const p = validatePin(pinRaw);
+        if (!p.ok) return { ok: false, code: p.code, message: p.message };
+        pin = p.pin;
+      }
       const id = ensureId();
       if (!api) {
         storage.setPlayer({ handle: v.handle, norm: v.norm, status: 'local', token: '', since: Date.now() });
@@ -117,14 +127,14 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
       }
       if (!online()) return { ok: false, code: 'offline', message: 'You’re offline — the name can’t be reserved right now.' };
       try {
-        let r = await call('POST', '/v1/handles', { handle: v.handle, playerId: id });
+        let r = await call('POST', '/v1/handles', { handle: v.handle, playerId: id, pin });
         if (r.status === 409 && r.body.error === 'player_exists' && !me().token) {
           // this device's id is registered but its key was lost (e.g. storage cleared): start a fresh id
           storage.setPlayer({ id: randomId() });
-          r = await call('POST', '/v1/handles', { handle: v.handle, playerId: me().id });
+          r = await call('POST', '/v1/handles', { handle: v.handle, playerId: me().id, pin });
         }
         if (r.status === 201 && r.body.token) {
-          storage.setPlayer({ handle: r.body.handle, norm: r.body.norm, status: 'verified', token: r.body.token, since: Date.now() });
+          storage.setPlayer({ handle: r.body.handle, norm: r.body.norm, status: 'verified', token: r.body.token, pendingPin: '', since: Date.now() });
           changed();
           return { ok: true, status: 'verified', message: 'Name reserved.' };
         }
@@ -137,11 +147,13 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
     },
 
     /** After a network failure: keep the name on this device; it is registered when online. */
-    keepPending(raw) {
+    keepPending(raw, pinRaw = '') {
       const v = validateHandle(raw);
       if (!v.ok) return { ok: false, code: v.code, message: v.message };
+      const p = validatePin(pinRaw);
+      if (api && !p.ok && !me().pendingPin) return { ok: false, code: p.code, message: p.message };
       ensureId();
-      storage.setPlayer({ handle: v.handle, norm: v.norm, status: api ? 'pending' : 'local', token: '', since: Date.now() });
+      storage.setPlayer({ handle: v.handle, norm: v.norm, status: api ? 'pending' : 'local', token: '', pendingPin: api ? (p.ok ? p.pin : me().pendingPin) : '', since: Date.now() });
       changed();
       return { ok: true, status: me().status, message: 'Saved on this device — it will be checked online later.' };
     },
@@ -174,13 +186,67 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
       }
       // not reserved online yet: same path as a first registration
       if (me().status === 'pending' || me().status === 'local') {
-        if (api && online()) {
-          const r = await api_.register(v.handle);
+        if (api && online() && me().pendingPin) {
+          const r = await api_.register(v.handle, me().pendingPin);
           if (r.ok || r.code !== 'network') return r;
         }
+        if (api && !me().pendingPin) return { ok: false, code: 'pin_needed', message: 'Choose a PIN to reserve your name.' };
         return api_.keepPending(v.handle);
       }
       return api_.register(v.handle);
+    },
+
+    /**
+     * Sign in on this phone with a name + PIN reserved earlier (new phone, or
+     * Safari deleted the website's data). Brings the online copy of progress
+     * back and combines it with anything on this phone.
+     * → { ok, message } · { ok: false, code: 'pin' (triesLeft) | 'locked' (retryAfterSec) | 'unknown' | 'network' | 'offline' | … }
+     */
+    async restore(raw, pinRaw) {
+      if (!api) return { ok: false, code: 'off', message: 'Signing in isn’t available yet.' };
+      const v = validateHandle(raw);
+      if (!v.ok) return { ok: false, code: v.code, message: 'Enter the driver name you used before.' };
+      const pin = String(pinRaw == null ? '' : pinRaw).trim();
+      if (!/^\d{4}$/.test(pin)) return { ok: false, code: 'pin_length', message: 'Enter your 4-digit PIN.' };
+      if (!online()) return { ok: false, code: 'offline', message: 'You’re offline — signing in needs a connection.' };
+      try {
+        const r = await call('POST', '/v1/restore', { handle: v.handle, pin });
+        if (r.status === 200 && r.body.token) {
+          let merged = { ok: true, fresh: true };
+          if (r.body.bundle) merged = storage.mergeCloud(r.body.bundle, { keepPlayer: false });
+          storage.setPlayer({ id: r.body.playerId, handle: r.body.handle, norm: r.body.norm, status: 'verified', token: r.body.token, pendingPin: '', since: Date.now() });
+          changed();
+          return { ok: true, status: 'verified', restored: !!r.body.bundle && merged.ok, message: `Welcome back, ${r.body.handle}.` };
+        }
+        if (r.status === 404) return { ok: false, code: 'unknown', message: 'No driver with that name.' };
+        if (r.status === 403) {
+          const n = r.body.triesLeft;
+          return { ok: false, code: 'pin', triesLeft: n, message: n === 1 ? 'Wrong PIN — 1 try left before a short lock.' : `Wrong PIN — ${n} tries left.` };
+        }
+        if (r.status === 429) {
+          const mins = Math.ceil((r.body.retryAfterSec || 900) / 60);
+          return { ok: false, code: 'locked', message: mins > 90 ? 'Too many wrong PINs — try again tomorrow.' : `Too many wrong PINs — try again in ${mins} min.` };
+        }
+        if (r.status === 400) return { ok: false, code: r.body.error || 'invalid', message: r.body.message || 'Check the name and PIN.' };
+        return NET;
+      } catch (_) {
+        return NET;
+      }
+    },
+
+    /** Change the PIN (Settings). Needs this phone to be signed in. */
+    async changePin(pinRaw) {
+      const p = validatePin(pinRaw);
+      if (!p.ok) return { ok: false, code: p.code, message: p.message };
+      if (!api || me().status !== 'verified' || !me().token) return { ok: false, code: 'auth', message: 'Reserve your name first.' };
+      if (!online()) return { ok: false, code: 'offline', message: 'Changing the PIN needs a connection.' };
+      try {
+        const r = await call('POST', '/v1/pin', { playerId: me().id, token: me().token, pin: p.pin });
+        if (r.status === 200) return { ok: true, message: 'PIN changed.' };
+        if (r.status === 403) return { ok: false, code: 'auth', message: 'Sign in again with your name and PIN first.' };
+        if (r.status === 400) return { ok: false, code: r.body.error, message: r.body.message || 'Choose another PIN.' };
+        return NET;
+      } catch (_) { return NET; }
     },
 
     /**
@@ -189,7 +255,8 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
      */
     async syncPending() {
       if (me().status !== 'pending' || !api || !online()) return 'none';
-      const r = await api_.register(me().handle);
+      if (!me().pendingPin) return 'pin';
+      const r = await api_.register(me().handle, me().pendingPin);
       if (r.ok) return 'verified';
       return r.code === 'taken' ? 'taken' : 'later';
     },
@@ -198,7 +265,8 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
     describe() {
       const p = me();
       if (!p.handle) return '';
-      if (p.status === 'verified') return 'Reserved for you online';
+      if (p.status === 'verified' && !p.token) return 'Reserved for you · sign in to keep progress online';
+      if (p.status === 'verified') return 'Reserved for you · progress kept online';
       if (p.status === 'pending') return 'On this device · checked online when you’re connected';
       return 'Saved on this device';
     },

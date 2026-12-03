@@ -3,7 +3,7 @@
 A premium three-lane arcade racer by **TAMANY.TECH**.
 HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
-**Status:** v0.6.2: steering feedback (touch-down pulse + one per lane change; on iPhone an on-screen touch ring, and Safari's switch tick where iOS still allows it), firmer controller rumble, "YOUR PROGRESS IS SAVED" card in Settings; v0.6.1: real car recordings for engine, road, start rev, near miss, pass-by, crash and reward (credits in `AUDIO_CREDITS.txt`); the road no longer resets or jumps on Play, menu or restart and never runs out; files that fail to load are retried, with a Try again card instead of a dead screen; the debug overlay cannot be turned on in the published game; v0.6.0: earned paints, improved showroom, vibration, Ghost restart checks; v0.5.3: menu Play / Garage / Records / Settings, Back buttons on every screen; v0.5.2 stronger saves; v0.5.1 driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
+**Status:** v0.7.0: driver names protected by a 4-digit PIN and progress kept online with the name ("I've played before" brings it back after iPhone Safari deletes website data) — built and tested against the real worker locally, **live only once the registry is deployed** (`backend/handles/README.md`); v0.6.2: steering feedback (touch-down pulse + one per lane change; on iPhone an on-screen touch ring, and Safari's switch tick where iOS still allows it), firmer controller rumble, "YOUR PROGRESS IS SAVED" card in Settings; v0.6.1: real car recordings for engine, road, start rev, near miss, pass-by, crash and reward (credits in `AUDIO_CREDITS.txt`); the road no longer resets or jumps on Play, menu or restart and never runs out; files that fail to load are retried, with a Try again card instead of a dead screen; the debug overlay cannot be turned on in the published game; v0.6.0: earned paints, improved showroom, vibration, Ghost restart checks; v0.5.3: menu Play / Garage / Records / Settings, Back buttons on every screen; v0.5.2 stronger saves; v0.5.1 driver names, crash-resistant saves with export/restore, Save LongDrive help, pause → Back to Menu (on top of Stage 2.6 v0.5.0: launch soundtrack (Long Drive, Ghost Mode, After Dark) in one continuous shuffle player, five-channel mixer, real CC0 sound effects — credits in [`AUDIO_CREDITS.txt`](AUDIO_CREDITS.txt) (on top of Stage 2.5: menu + Garage, five cars unlocked by distance). Automated tests live in [`tests/`](tests/README.md).
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 
@@ -98,6 +98,22 @@ A good run is roughly 2–4 km, so the final car is a long-term goal. **Balance:
 - **Turntables:** `assets/garage/*.webp` are about 1.1 MB for all five, about 200–230 KB each. The game loads only the car on show, and its neighbours a moment later.
 - **Gameplay sprites:** about 20 KB each.
 - **Offline:** everything is cached for offline play when the app is installed. Regenerate with `python tools/render-vehicles.py --garage`.
+
+## Online names and progress (v0.7.0)
+
+iPhone Safari deletes a website's stored data after about 7 days of Safari
+use without a visit, and all `tamanitadiwa-coder.github.io` sites share one
+storage space. No web page can prevent that, so once the registry is
+deployed a player's progress is also kept online with their driver name:
+
+- New driver: name + 4-digit PIN (easy PINs like 1234 refused).
+- Uploaded after saves (≤ once a minute), after every run and on close;
+  merged at start-up (nothing earned is lost; an older copy never wins).
+- Phone lost its data: **I've played before** → name + PIN → all back.
+- Settings: Change PIN · Reserve name with a PIN · Sign in with name + PIN.
+- 5 wrong PINs lock the name for 15 min, then 24 h per further 5.
+- Until `CONFIG.online.handleApi` is set, none of this is shown and the game
+  keeps everything on the phone, as before. Deploy: `backend/handles/README.md`.
 
 ## Steering feedback and saving help (v0.6.2)
 

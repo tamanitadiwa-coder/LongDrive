@@ -122,6 +122,9 @@ export function createHud(root, handlers) {
         <p class="np-title" id="pl-name">—</p>
         <p class="np-meta"><span id="pl-status"></span></p>
         <button class="btn ghost small" id="pl-change" type="button">Change name</button>
+        <button class="btn ghost small" id="pl-reserve" type="button" hidden>Reserve name with a PIN</button>
+        <button class="btn ghost small" id="pl-pin" type="button" hidden>Change PIN</button>
+        <button class="btn ghost small" id="pl-signin" type="button" hidden>Sign in with name + PIN</button>
       </div>
       <div class="np-card" id="np-card">
         <p class="np-label">NOW PLAYING</p>
@@ -163,6 +166,7 @@ export function createHud(root, handlers) {
           </ol>
         </div>
         <p>Your saved progress will be available when you return using the same device and browser storage.</p>
+        <p class="save-online" id="save-online" hidden>Your progress is also kept online with your driver name. If this phone ever loses it, open LongDrive, tap <b>I’ve played before</b> and enter your name and PIN.</p>
         <button class="btn ghost small set-install" id="menu-install" type="button">Add to Home Screen</button>
       </section>
       <p class="eyebrow snd-check">PROGRESS FILE</p>
@@ -231,6 +235,9 @@ export function createHud(root, handlers) {
   }
   $('btn-menu-pause').addEventListener('click', () => handlers.onMenuPause && handlers.onMenuPause());
   $('pl-change').addEventListener('click', () => handlers.onChangeName && handlers.onChangeName());
+  for (const [id, m] of [['pl-reserve', 'reserve'], ['pl-pin', 'pin'], ['pl-signin', 'restore']]) {
+    $(id).addEventListener('click', () => handlers.onIdentity && handlers.onIdentity(m));
+  }
   $('pg-export').addEventListener('click', () => handlers.onExport && handlers.onExport());
   $('pg-restore').addEventListener('click', () => $('pg-file').click());
   $('pg-file').addEventListener('change', (e) => {
@@ -452,12 +459,19 @@ export function createHud(root, handlers) {
     /** ○/B, Esc: the safe answer. */
     confirmBack() { answer(false); },
     /** Driver name + how it is held, in the menu and Settings. */
+    /** Which identity buttons Settings offers: { reserve, pin, signin } (only with the online registry). */
+    setPlayerActions(a = {}) {
+      root.querySelector('#pl-reserve').hidden = !a.reserve;
+      root.querySelector('#pl-pin').hidden = !a.pin;
+      root.querySelector('#pl-signin').hidden = !a.signin;
+    },
     setPlayer(handle, statusText) {
       el.plName.textContent = handle || '—';
       el.plStatus.textContent = statusText || '';
       el.driverLine.textContent = handle ? `DRIVER · ${handle}` : '';
     },
     setInstallButton(on) { el.menuInstall.hidden = !on; },
+    setSaveOnline(on) { root.querySelector('#save-online').hidden = !on; },
     /** Settings → YOUR PROGRESS IS SAVED: the Home Screen steps for this browser (null = already installed). */
     setHomeSteps(steps) {
       const box = root.querySelector('#save-home');

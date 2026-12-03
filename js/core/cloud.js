@@ -1,0 +1,126 @@
+// LongDrive — cloud copy of progress (online registry, backend/handles).
+//
+// Why: iPhone Safari deletes a website's stored data when the site has not
+// been opened for about 7 days of Safari use, and nothing a web page does can
+// stop that. So once a player's name is reserved online, their progress is
+// also kept on the server, tied to that name:
+//   • after saves (at most once a minute), at game over and when the app is
+//     hidden, the save is uploaded
+//   • at start-up the cloud copy is fetched and merged (nothing earned is lost)
+//   • on a phone that lost everything, the player signs in with name + PIN
+//     (welcome screen → "I've played before") and gets it all back
+// Only real server answers count: nothing here ever says "saved online"
+// unless the server accepted the copy.
+
+export function createCloud({ storage, identity, cfg, fetchImpl }) {
+  const api = String(cfg.handleApi || '').replace(/\/+$/, '');
+  const timeoutMs = cfg.timeoutMs || 8000;
+  const minGapMs = cfg.syncGapMs || 60000;
+  const doFetch = fetchImpl || ((...a) => fetch(...a));
+  const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+  const st = { state: 'off', lastSync: 0, lastError: '', pushes: 0, pulls: 0, rev: 0 };
+  const listeners = new Set();
+  const set = (state, extra = {}) => { Object.assign(st, { state }, extra); for (const fn of listeners) { try { fn(st); } catch (_) {} } };
+  let timer = 0, inFlight = null, dirty = false, lastPush = 0;
+
+  const me = () => storage.data.player;
+  const signedIn = () => !!api && me().status === 'verified' && !!me().token && !!me().id;
+
+  async function call(path, body, keepalive = false) {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const t = setTimeout(() => ctl && ctl.abort(), timeoutMs);
+    try {
+      const r = await doFetch(api + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        signal: ctl ? ctl.signal : undefined, cache: 'no-store', keepalive,
+      });
+      let j = null;
+      try { j = await r.json(); } catch (_) {}
+      return { status: r.status, body: j || {} };
+    } finally { clearTimeout(t); }
+  }
+
+  // the server no longer accepts this phone's sign-in: forget it, so Settings
+  // offers "Sign in with name + PIN" (progress on this phone is untouched)
+  function signedOut() { storage.setPlayer({ token: '' }); set('auth', { lastError: 'signed out' }); }
+
+  /** Upload this device's progress. Resolves to 'ok' | 'merged' | 'auth' | 'later' | 'off'. */
+  async function push({ keepalive = false } = {}) {
+    if (!signedIn()) return 'off';
+    if (!online()) { dirty = true; return 'later'; }
+    if (inFlight) { dirty = true; return inFlight; }
+    inFlight = (async () => {
+      dirty = false;
+      set('syncing');
+      try {
+        let bundle = storage.cloudBundle();
+        let r = await call('/v1/save', { playerId: me().id, token: me().token, bundle, progress: storage.progress() }, keepalive && bundle.length < 60000);
+        let result = 'ok';
+        if (r.status === 409 && r.body.error === 'behind' && r.body.bundle) {
+          // another phone got further: take its progress too, then upload the combination
+          storage.mergeCloud(r.body.bundle);
+          bundle = storage.cloudBundle();
+          r = await call('/v1/save', { playerId: me().id, token: me().token, bundle, progress: storage.progress() });
+          result = 'merged';
+        }
+        if (r.status === 200) { lastPush = Date.now(); st.pushes++; set('synced', { lastSync: Date.now(), rev: r.body.rev || st.rev, lastError: '' }); return result; }
+        if (r.status === 403) { signedOut(); return 'auth'; }
+        dirty = true; set('error', { lastError: 'http ' + r.status }); return 'later';
+      } catch (e) {
+        dirty = true; set('error', { lastError: String(e && e.message || e) }); return 'later';
+      } finally { inFlight = null; }
+    })();
+    return inFlight;
+  }
+
+  /** Fetch the cloud copy and merge it in. → { result, changed } */
+  async function pull() {
+    if (!signedIn() || !online()) return { result: 'off', changed: false };
+    set('syncing');
+    try {
+      const r = await call('/v1/load', { playerId: me().id, token: me().token });
+      if (r.status === 403) { signedOut(); return { result: 'auth', changed: false }; }
+      if (r.status !== 200) { set('error', { lastError: 'http ' + r.status }); return { result: 'later', changed: false }; }
+      st.pulls++;
+      let changed = false;
+      if (r.body.bundle) changed = storage.mergeCloud(r.body.bundle).changed;
+      // the server's spelling of the name wins (renamed on another phone)
+      if (r.body.handle && r.body.handle !== me().handle) { storage.setPlayer({ handle: r.body.handle, norm: r.body.norm }); changed = true; }
+      set('synced', { lastSync: Date.now(), rev: r.body.rev || 0 });
+      // this device may hold more than the server: upload the combination
+      if (!r.body.bundle || changed || storage.progress() > 0) await push();
+      return { result: 'ok', changed };
+    } catch (e) {
+      set('error', { lastError: String(e && e.message || e) });
+      return { result: 'later', changed: false };
+    }
+  }
+
+  /** Called after each local save: upload soon, at most once per minGapMs. */
+  function schedule(now = false) {
+    if (!signedIn()) return;
+    dirty = true;
+    clearTimeout(timer);
+    const wait = now ? 0 : Math.max(2000, minGapMs - (Date.now() - lastPush));
+    timer = setTimeout(() => { if (dirty) push(); }, wait);
+  }
+
+  storage.onStatus((s) => { if (s === 'saved') schedule(); });
+  if (typeof document !== 'undefined') {
+    // leaving the app: send what we have (keepalive lets it finish after the page hides)
+    const flush = () => { if (dirty && signedIn()) { clearTimeout(timer); push({ keepalive: true }); } };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('online', () => { if (dirty) schedule(true); });
+  }
+
+  return {
+    get enabled() { return !!api; },
+    get signedIn() { return signedIn(); },
+    get status() { return st; },
+    onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    push, pull, schedule,
+    /** Upload right away (game over, after signing in). */
+    now() { return signedIn() ? push() : Promise.resolve('off'); },
+  };
+}
