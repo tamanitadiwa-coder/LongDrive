@@ -58,7 +58,7 @@ export const CONFIG = Object.freeze({
 
   // Online services. Empty = not set up: names are kept on the device and the
   // game says so. To enable unique names, deploy backend/handles and put its
-  // address here, e.g. 'https://longdrive-handles.<you>.workers.dev'.
+  // address here, e.g. 'https://longdrive.<you>.workers.dev'.
   online: Object.freeze({
     handleApi: '',
     timeoutMs: 8000,

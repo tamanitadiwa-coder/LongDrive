@@ -42,10 +42,10 @@ See the step-by-step list in the LongDrive chat, or:
 3. Open this link in Safari:
    <https://deploy.workers.cloudflare.com/?url=https://github.com/tamanitadiwa-coder/LongDrive/tree/main/backend/handles>
    - Connect GitHub when asked (it makes a new repo in your account for the Worker).
-   - Keep the names `longdrive-handles` (project and database).
+   - Project (Worker) name `longdrive`, database `longdrive-handles-db` (these must match `wrangler.json`).
    - `PIN_PEPPER`: paste the secret. `ALLOWED_ORIGINS`: keep `https://tamanitadiwa-coder.github.io`.
    - Tap **Create and deploy**; wait for the build to finish (≈1–2 min).
-4. Copy the Worker address (`https://longdrive-handles.<you>.workers.dev`).
+4. Copy the Worker address (`https://longdrive.<you>.workers.dev`).
    Open `<address>/v1/health` → must show `{"ok":true,"ready":true}`.
 5. Open `https://tamanitadiwa-coder.github.io/LongDrive/check.html?api=<address>`
    and tap **Run the check**. Every line must say PASS.
@@ -53,9 +53,9 @@ See the step-by-step list in the LongDrive chat, or:
    the game on, re-runs the checks and releases a new version.
 
 ### Plan B (no deploy button)
-Cloudflare dashboard → **Storage & databases → D1 → Create** (`longdrive-handles`)
+Cloudflare dashboard → **Storage & databases → D1 → Create** (`longdrive-handles-db`)
 → **Console**: paste `migrations/0001_init.sql`, run. Then **Workers & Pages →
-Create → Start with Hello World** (`longdrive-handles`) → **Edit code**: replace
+Create → Start with Hello World** (`longdrive`) → **Edit code**: replace
 everything with `dist/worker.js` → **Deploy**. Then the Worker's **Settings →
 Bindings → Add → D1 database**, variable name `DB`; **Settings → Variables and
 secrets**: text `ALLOWED_ORIGINS` = `https://tamanitadiwa-coder.github.io`,

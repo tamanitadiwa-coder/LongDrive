@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "longdrive-handles",
+  "name": "longdrive",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
@@ -10,8 +10,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "longdrive-handles",
-      "database_id": "00000000-0000-4000-8000-000000000000",
+      "database_name": "longdrive-handles-db",
+      "database_id": "4105eb2e-7743-4fcd-8288-ff204c6278e7",
       "migrations_dir": "migrations"
     }
   ],
