@@ -4,7 +4,7 @@ import os, sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__fi
 from _env import ROOT, OUT, LAUNCH, BASE as _BASE
 
 BASE = _BASE   # same sub-path as GitHub Pages
-VER = '0.7.1'
+VER = '0.7.2'
 CACHE = f'longdrive-v{VER}'
 results = []
 

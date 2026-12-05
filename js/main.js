@@ -36,12 +36,19 @@ const params = new URLSearchParams(location.search);
 const audio = createAudio({ version: CONFIG.version, music: CONFIG.music, mix: CONFIG.mix });
 // Online name registry address. Tests may point it at a local registry (localhost only).
 const isLocalHost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-const ONLINE = { ...CONFIG.online, handleApi: (isLocalHost && window.__LONGDRIVE_HANDLE_API__) || CONFIG.online.handleApi };
+// Local development never talks to the production registry (no test drivers
+// in the real database): there the address comes only from the test flag.
+const ONLINE = { ...CONFIG.online, handleApi: isLocalHost ? (window.__LONGDRIVE_HANDLE_API__ || '') : CONFIG.online.handleApi };
 const identity = createIdentity({ storage, cfg: ONLINE });
 // Progress kept online with a reserved name (iPhone Safari can delete website
 // data after ~7 days away; this is what brings it back). Off until the
 // registry is deployed (CONFIG.online.handleApi).
 const cloud = createCloud({ storage, identity, cfg: ONLINE });
+// keep the Settings line and the game-over line honest about where progress is
+cloud.onChange(() => {
+  if (typeof refreshPlayer === 'function') refreshPlayer();
+  if (state.is(STATES.GAME_OVER)) hud.setSaveLine(saveLineState());
+});
 // Vibration: controller rumble / Android phone vibration where the browser has it (never on iPhone Safari).
 const haptics = createHaptics({
   getPad: () => {
@@ -129,6 +136,7 @@ const welcome = createWelcome(document.getElementById('ui'), {
       return;
     }
     if (done && mode === 'pin') { hud.toast('PIN changed'); }
+    else if (done && mode === 'delete') { hud.toast('Online account deleted · progress kept on this phone'); }
     else if (done) hud.toast(identity.player.status === 'verified' ? `Driver · ${identity.player.handle}` : `Driver · ${identity.player.handle} · saved on this device`);
     if (done && identity.player.status === 'verified') cloud.now();
     if (!done && mode === 'reserve') markReserveAsked();
@@ -139,14 +147,40 @@ const welcome = createWelcome(document.getElementById('ui'), {
     showMenuIfReady();
   },
 });
+/** Settings → player line: where this phone's progress is right now. */
+function playerStatusText() {
+  const p = identity.player;
+  if (!(identity.online && p.status === 'verified' && p.token)) return identity.describe();
+  const s = cloud.status;
+  if (s.state === 'syncing') return 'Reserved for you · saving online…';
+  if (s.state === 'offline' || s.state === 'error') return 'Reserved for you · saved on this phone — goes online when you’re connected';
+  if (s.state === 'synced' && !cloud.pending) {
+    const t = new Date(s.lastSync);
+    return `Reserved for you · saved online ${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  }
+  if (cloud.pending) return 'Reserved for you · latest progress goes online shortly';
+  return identity.describe();
+}
+/** Game over line: saved here first, then confirmed online (signed-in players). */
+function saveLineState() {
+  const st = storage.status.state;
+  if (st === 'failed' || st === 'saving') return st;
+  if (!cloud.signedIn) return st === 'saved' && Date.now() - storage.status.lastSaved > 5000 ? '' : st;
+  const c = cloud.status.state;
+  if (c === 'syncing' || (cloud.pending && c !== 'offline' && c !== 'error')) return 'uploading';
+  if (c === 'synced' && !cloud.pending) return 'online';
+  if (c === 'offline' || c === 'error') return 'phone';
+  return 'saved';
+}
 function refreshPlayer() {
-  hud.setPlayer(identity.player.handle, identity.describe());
+  hud.setPlayer(identity.player.handle, playerStatusText());
   const p = identity.player, on = identity.online;
   hud.setSaveOnline(on && p.status === 'verified' && !!p.token);
   hud.setPlayerActions({
     reserve: on && !!p.handle && p.status !== 'verified',
     pin: on && p.status === 'verified' && !!p.token,
     signin: on && (p.status !== 'verified' || !p.token),
+    del: on && p.status === 'verified' && !!p.token,
   });
 }
 // A name kept only on this phone (chosen before online names existed, or
@@ -302,7 +336,7 @@ function restoreProgress(file) {
 // ---------- Save feedback (no permanent indicator) ----------
 let lastFailToast = 0;
 storage.onStatus((st) => {
-  if (state.is(STATES.GAME_OVER)) hud.setSaveLine(st);
+  if (state.is(STATES.GAME_OVER)) hud.setSaveLine(saveLineState());
   if (st === 'failed' && performance.now() - lastFailToast > 30000) {
     lastFailToast = performance.now();
     hud.toast('Unable to save progress on this device');
@@ -567,7 +601,7 @@ state.onChange((next, prev) => {
   if (next === STATES.PAUSED) { audio.pause(); haptics.stop(); }
   if (next === STATES.READY) haptics.stop();
   if (next === STATES.READY && prev === STATES.PAUSED) audio.stopRun();
-  if (next === STATES.GAME_OVER) hud.setSaveLine(storage.status.state === 'saved' && Date.now() - storage.status.lastSaved > 5000 ? '' : storage.status.state);
+  if (next === STATES.GAME_OVER) hud.setSaveLine(saveLineState());
   if (next === STATES.READY) { refreshPlayer(); refreshHomeHelp(); setTimeout(showMenuIfReady, 0); }
   if (next === STATES.GAME_OVER) audio.gameOver({ newBest: !!(lastResult && lastResult.isNew && !lastResult.duplicate), newCar: !!(lastResult && lastResult.newCars && lastResult.newCars.length), newPaint: !!(lastResult && lastResult.newPaints && lastResult.newPaints.length) });
   if (next === STATES.READY && prev === STATES.GAME_OVER) audio.menuMood();

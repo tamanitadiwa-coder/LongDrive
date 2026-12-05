@@ -20,8 +20,12 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
   const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false);
   const st = { state: 'off', lastSync: 0, lastError: '', pushes: 0, pulls: 0, rev: 0 };
   const listeners = new Set();
-  const set = (state, extra = {}) => { Object.assign(st, { state }, extra); for (const fn of listeners) { try { fn(st); } catch (_) {} } };
+  const notify = () => { for (const fn of listeners) { try { fn(st); } catch (_) {} } };
+  const set = (state, extra = {}) => { Object.assign(st, { state }, extra); notify(); };
   let timer = 0, inFlight = null, dirty = false, lastPush = 0;
+  // the local save revision the server last accepted: anything newer on this
+  // phone is "not online yet" (what the status lines show)
+  let uploadedRev = -1;
 
   const me = () => storage.data.player;
   // The server copy's revision this phone last merged. An upload is only
@@ -55,7 +59,7 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
   /** Upload this device's progress. Resolves to 'ok' | 'merged' | 'auth' | 'later' | 'off'. */
   async function push({ keepalive = false } = {}) {
     if (!signedIn()) return 'off';
-    if (!online()) { dirty = true; return 'later'; }
+    if (!online()) { dirty = true; set('offline'); return 'later'; }
     if (inFlight) { dirty = true; return inFlight; }
     inFlight = (async () => {
       dirty = false;
@@ -63,6 +67,7 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
       try {
         let result = 'ok', r = null;
         for (let attempt = 0; attempt < 4; attempt++) {
+          var sentRev = storage.data.meta.rev;
           const bundle = storage.cloudBundle();
           r = await call('/v1/save', { playerId: me().id, token: me().token, bundle, progress: storage.progress(), baseRev: getRev() },
             keepalive && attempt === 0 && bundle.length < 60000);
@@ -73,12 +78,12 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
           setRev(r.body.rev || 0);
           result = 'merged';
         }
-        if (r.status === 200) { setRev(r.body.rev); lastPush = Date.now(); st.pushes++; set('synced', { lastSync: Date.now(), rev: r.body.rev, lastError: '' }); return result; }
+        if (r.status === 200) { setRev(r.body.rev); uploadedRev = sentRev; lastPush = Date.now(); st.pushes++; set('synced', { lastSync: Date.now(), rev: r.body.rev, lastError: '' }); return result; }
         if (r.status === 403) { signedOut(); return 'auth'; }
         dirty = true; set('error', { lastError: 'http ' + r.status }); return 'later';
       } catch (e) {
         dirty = true; set('error', { lastError: String(e && e.message || e) }); return 'later';
-      } finally { inFlight = null; }
+      } finally { inFlight = null; notify(); } // listeners see the finished upload (pending false)
     })();
     return inFlight;
   }
@@ -108,18 +113,23 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
   }
 
   /** Called after each local save: upload soon, at most once per minGapMs. */
+  let dueAt = 0;
   function schedule(now = false) {
     if (!signedIn()) return;
     dirty = true;
+    // "now" (game over): a moment's delay so the run's last saves go in the same upload
+    const wait = now ? 1200 : Math.max(2000, minGapMs - (Date.now() - lastPush));
+    const at = Date.now() + wait;
+    if (dueAt && dueAt > Date.now() && dueAt <= at) return; // an upload is already due sooner: never postpone it
     clearTimeout(timer);
-    const wait = now ? 0 : Math.max(2000, minGapMs - (Date.now() - lastPush));
-    timer = setTimeout(() => { if (dirty) push(); }, wait);
+    dueAt = at;
+    timer = setTimeout(() => { dueAt = 0; if (dirty) push(); }, wait);
   }
 
   storage.onStatus((s) => { if (s === 'saved') schedule(); });
   if (typeof document !== 'undefined') {
     // leaving the app: send what we have (keepalive lets it finish after the page hides)
-    const flush = () => { if (dirty && signedIn()) { clearTimeout(timer); push({ keepalive: true }); } };
+    const flush = () => { if (dirty && signedIn()) { clearTimeout(timer); dueAt = 0; push({ keepalive: true }); } };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
     window.addEventListener('pagehide', flush);
     window.addEventListener('online', () => { if (dirty) schedule(true); });
@@ -130,6 +140,8 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
     get signedIn() { return signedIn(); },
     get status() { return st; },
     get rev() { return getRev(); },
+    /** Something on this phone hasn't reached the server yet. */
+    get pending() { return !!inFlight || (signedIn() && storage.data.meta.rev !== uploadedRev); },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     push, pull, schedule,
     /** Upload right away (game over, after signing in). */

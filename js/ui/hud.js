@@ -125,6 +125,7 @@ export function createHud(root, handlers) {
         <button class="btn ghost small" id="pl-reserve" type="button" hidden>Reserve name with a PIN</button>
         <button class="btn ghost small" id="pl-pin" type="button" hidden>Change PIN</button>
         <button class="btn ghost small" id="pl-signin" type="button" hidden>Sign in with name + PIN</button>
+        <button class="btn ghost small pl-delete" id="pl-delete" type="button" hidden>Delete online account</button>
       </div>
       <div class="np-card" id="np-card">
         <p class="np-label">NOW PLAYING</p>
@@ -235,7 +236,7 @@ export function createHud(root, handlers) {
   }
   $('btn-menu-pause').addEventListener('click', () => handlers.onMenuPause && handlers.onMenuPause());
   $('pl-change').addEventListener('click', () => handlers.onChangeName && handlers.onChangeName());
-  for (const [id, m] of [['pl-reserve', 'reserve'], ['pl-pin', 'pin'], ['pl-signin', 'restore']]) {
+  for (const [id, m] of [['pl-reserve', 'reserve'], ['pl-pin', 'pin'], ['pl-signin', 'restore'], ['pl-delete', 'delete']]) {
     $(id).addEventListener('click', () => handlers.onIdentity && handlers.onIdentity(m));
   }
   $('pg-export').addEventListener('click', () => handlers.onExport && handlers.onExport());
@@ -464,6 +465,7 @@ export function createHud(root, handlers) {
       root.querySelector('#pl-reserve').hidden = !a.reserve;
       root.querySelector('#pl-pin').hidden = !a.pin;
       root.querySelector('#pl-signin').hidden = !a.signin;
+      root.querySelector('#pl-delete').hidden = !a.del;
     },
     setPlayer(handle, statusText) {
       el.plName.textContent = handle || '—';
@@ -480,7 +482,12 @@ export function createHud(root, handlers) {
     },
     /** Game over: Saving… / Progress saved / Unable to save (only after the write is verified). */
     setSaveLine(st) {
-      const t = st === 'saving' ? 'Saving…' : st === 'saved' ? 'Progress saved' : st === 'failed' ? 'Unable to save — progress on this device may not be kept' : '';
+      // online states (signed-in players): saved here first, then confirmed online
+      const t = st === 'saving' ? 'Saving…' : st === 'saved' ? 'Progress saved'
+        : st === 'uploading' ? 'Saved on this phone · uploading…'
+        : st === 'online' ? 'Saved on this phone and online'
+        : st === 'phone' ? 'Saved on this phone · online when connected'
+        : st === 'failed' ? 'Unable to save — progress on this device may not be kept' : '';
       el.overSave.textContent = t;
       el.overSave.dataset.state = st || '';
     },

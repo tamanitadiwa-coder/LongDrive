@@ -133,7 +133,8 @@ async def main():
             ctx = await b.new_context(**V); await ctx.add_init_script(INIT)
             pg = await ctx.new_page(); pev = pg.evaluate
             await pg.goto(BASE + '?debug=1'); await pg.wait_for_timeout(2200)
-            await pg.click('#wel-switch'); await pg.fill('#wel-input', 'Kestrel_King')
+            await pg.wait_for_selector('#scr-welcome.on #wel-switch')
+            await pg.click('#wel-switch'); await pg.wait_for_selector('#scr-welcome.restore'); await pg.fill('#wel-input', 'Kestrel_King')
             for pin in ('2001', '2002', '2003', '2004', '2005'):
                 await pg.fill('#wel-pin', pin); await pg.click('#wel-confirm'); await pg.wait_for_timeout(500)
             m = await pev("document.getElementById('wel-msg').textContent")

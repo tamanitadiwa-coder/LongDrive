@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.7.1',
+  version: '0.7.2',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -56,11 +56,12 @@ export const CONFIG = Object.freeze({
     ]),
   }),
 
-  // Online services. Empty = not set up: names are kept on the device and the
-  // game says so. To enable unique names, deploy backend/handles and put its
-  // address here, e.g. 'https://longdrive.<you>.workers.dev'.
+  // Online services: unique driver names (with a PIN) and progress kept online.
+  // The registry Worker is backend/handles, deployed on Cloudflare (free plan).
+  // Empty = off: names and progress stay on the phone only, and the game says so.
+  // The game is always fully playable offline; this only adds the online copy.
   online: Object.freeze({
-    handleApi: '',
+    handleApi: 'https://longdrive.tamanitadiwa.workers.dev',
     timeoutMs: 8000,
   }),
 

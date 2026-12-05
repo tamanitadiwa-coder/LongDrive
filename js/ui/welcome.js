@@ -46,7 +46,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
   const suggestBtn = $('wel-suggest'), cancelBtn = $('wel-cancel'), offlineBtn = $('wel-offline'), title = $('wel-title');
   const pinInput = $('wel-pin'), switchBtn = $('wel-switch');
   // the PIN is asked whenever a name is being reserved or signed in to online
-  const wantsPin = () => identity.online && (mode === 'first' || mode === 'restore' || mode === 'reserve' || mode === 'pin'
+  const wantsPin = () => identity.online && (mode === 'first' || mode === 'restore' || mode === 'reserve' || mode === 'pin' || mode === 'delete'
     || (mode === 'change' && identity.player.status !== 'verified'));
 
   let mode = 'first';
@@ -65,7 +65,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
     switchBtn.disabled = on;
     pinInput.readOnly = on;
     confirmBtn.textContent = on ? (mode === 'restore' ? 'Signing in…' : 'Checking…')
-      : mode === 'change' ? 'Save name' : mode === 'restore' ? 'Sign in' : mode === 'reserve' ? 'Reserve name' : mode === 'pin' ? 'Save PIN' : 'Confirm';
+      : mode === 'change' ? 'Save name' : mode === 'restore' ? 'Sign in' : mode === 'reserve' ? 'Reserve name' : mode === 'pin' ? 'Save PIN' : mode === 'delete' ? 'Delete account' : 'Confirm';
   };
   function explain() {
     $('wel-save').textContent = identity.online
@@ -73,6 +73,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
       : 'LongDrive automatically saves your progress on this device. More in Settings.';
     if (mode === 'restore') { note.textContent = 'Enter the name and PIN you chose before. Your progress comes back from online and joins anything on this phone.'; return; }
     if (mode === 'pin') { note.textContent = 'Your new PIN works on every phone straight away. Phones already signed in stay signed in.'; return; }
+    if (mode === 'delete') { note.textContent = 'Your name is released and your online copy is deleted for good. Progress on this phone stays, saved here only. Enter your PIN to confirm.'; return; }
     note.textContent = identity.online
       ? 'Your name is yours alone — no other driver can take it — and your progress is kept online with it. Your PIN brings everything back on any phone. Keep it safe: there’s no email to reset it.'
       : 'Your name is saved on this device with your progress. Online name reservation isn’t live yet, so for now another driver could choose the same name.';
@@ -107,9 +108,10 @@ export function createWelcome(root, { identity, onDone, onUi }) {
     const pin = pinInput.value;
     if (wantsPin()) {
       const v = validateHandle(raw);
-      if (!v.ok && mode !== 'restore' && mode !== 'pin') { setMsg(v.message, 'bad'); input.focus({ preventScroll: true }); return; }
-      if (mode === 'restore' ? !/^\d{4}$/.test(pin.trim()) : !validatePin(pin).ok) {
-        setMsg(mode === 'restore' ? 'Enter your 4-digit PIN.' : validatePin(pin).message, 'bad');
+      if (!v.ok && mode !== 'restore' && mode !== 'pin' && mode !== 'delete') { setMsg(v.message, 'bad'); input.focus({ preventScroll: true }); return; }
+      const typed = mode === 'restore' || mode === 'delete'; // an existing PIN: only its shape is checked here
+      if (typed ? !/^\d{4}$/.test(pin.trim()) : !validatePin(pin).ok) {
+        setMsg(typed ? 'Enter your 4-digit PIN.' : validatePin(pin).message, 'bad');
         pinInput.focus({ preventScroll: true });
         return;
       }
@@ -120,6 +122,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
     try {
       if (mode === 'restore') r = await identity.restore(raw, pin);
       else if (mode === 'pin') r = await identity.changePin(pin);
+      else if (mode === 'delete') r = await identity.deleteAccount(pin);
       else if (mode === 'reserve') r = await identity.register(raw, pin);
       else if (mode === 'change') r = identity.player.status !== 'verified' && identity.online ? await identity.register(raw, pin) : await identity.rename(raw);
       else r = await identity.register(raw, pin);
@@ -128,7 +131,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
     }
     lastResult = r;
     if (r.ok) {
-      setMsg(mode === 'restore' || mode === 'pin' ? r.message : r.status === 'verified' ? 'Name reserved.' : 'Saved.', 'ok');
+      setMsg(mode === 'restore' || mode === 'pin' || mode === 'delete' ? r.message : r.status === 'verified' ? 'Name reserved.' : 'Saved.', 'ok');
       onUi && onUi('select');
       pinInput.value = '';
       close(true);
@@ -155,7 +158,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
   });
   pinInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); submit(); }
-    else if (e.key === 'Escape' && (mode === 'change' || mode === 'reserve' || mode === 'pin')) { e.preventDefault(); close(false); }
+    else if (e.key === 'Escape' && (mode === 'change' || mode === 'reserve' || mode === 'pin' || mode === 'delete')) { e.preventDefault(); close(false); }
     e.stopPropagation();
   });
   pinInput.addEventListener('input', () => {
@@ -182,13 +185,13 @@ export function createWelcome(root, { identity, onDone, onUi }) {
     isOpen = true;
     wrap.classList.toggle('change', m === 'change');
     title.textContent = m === 'change' ? 'CHANGE YOUR DRIVER NAME' : m === 'restore' ? 'WELCOME BACK — SIGN IN'
-      : m === 'reserve' ? 'RESERVE YOUR NAME' : m === 'pin' ? 'CHOOSE A NEW PIN' : opts.retake ? 'YOUR NAME WAS TAKEN — PICK ANOTHER' : 'CHOOSE YOUR DRIVER NAME';
+      : m === 'reserve' ? 'RESERVE YOUR NAME' : m === 'pin' ? 'CHOOSE A NEW PIN' : m === 'delete' ? 'DELETE ONLINE ACCOUNT' : opts.retake ? 'YOUR NAME WAS TAKEN — PICK ANOTHER' : 'CHOOSE YOUR DRIVER NAME';
     input.value = m === 'change' || m === 'reserve' ? identity.player.handle : '';
     pinInput.value = '';
     wrap.classList.toggle('pin', wantsPin());
     wrap.classList.toggle('restore', m === 'restore');
-    wrap.classList.toggle('reserve', m === 'reserve' || m === 'pin');
-    wrap.classList.toggle('pinonly', m === 'pin');
+    wrap.classList.toggle('reserve', m === 'reserve' || m === 'pin' || m === 'delete');
+    wrap.classList.toggle('pinonly', m === 'pin' || m === 'delete');
     // "I've played before" only where it helps: first launch with the online registry
     switchBtn.hidden = !identity.online || !(m === 'first' || m === 'restore');
     switchBtn.textContent = m === 'restore' ? 'I’m a new driver' : 'I’ve played before';
@@ -200,7 +203,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
     wrap.classList.add('on');
     root.classList.add('welcome-open');
     // focus the field for typing (touch devices show their keyboard; harmless with a pad)
-    setTimeout(() => { if (isOpen && !opts.noFocus) (m === 'pin' || m === 'reserve' ? pinInput : input).focus({ preventScroll: true }); }, 60);
+    setTimeout(() => { if (isOpen && !opts.noFocus) (m === 'pin' || m === 'reserve' || m === 'delete' ? pinInput : input).focus({ preventScroll: true }); }, 60);
   }
   function close(done) {
     isOpen = false;
@@ -216,7 +219,7 @@ export function createWelcome(root, { identity, onDone, onUi }) {
     get isOpen() { return isOpen; },
     get mode() { return mode; },
     /** Controller ○/B or Esc outside the field: cancel a rename / reserve; restore goes back to a new name. */
-    back() { if (mode === 'change' || mode === 'reserve' || mode === 'pin') close(false); else if (mode === 'restore') open('first'); },
+    back() { if (mode === 'change' || mode === 'reserve' || mode === 'pin' || mode === 'delete') close(false); else if (mode === 'restore') open('first'); },
     get lastResult() { return lastResult; },
     el: wrap,
   };

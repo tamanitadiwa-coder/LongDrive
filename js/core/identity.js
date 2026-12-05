@@ -243,6 +243,36 @@ export function createIdentity({ storage, cfg, fetchImpl }) {
     },
 
     /**
+     * Delete the online account (Settings): needs this phone's sign-in AND the
+     * PIN. The name is released and the online copy deleted on the server; the
+     * progress on THIS phone is kept and the name stays here as a local name.
+     */
+    async deleteAccount(pinRaw) {
+      if (!api || me().status !== 'verified' || !me().token) return { ok: false, code: 'auth', message: 'This phone isn’t signed in.' };
+      const pin = String(pinRaw == null ? '' : pinRaw).trim();
+      if (!/^\d{4}$/.test(pin)) return { ok: false, code: 'pin_length', message: 'Enter your 4-digit PIN.' };
+      if (!online()) return { ok: false, code: 'offline', message: 'Deleting the account needs a connection.' };
+      try {
+        const r = await call('POST', '/v1/account/delete', { playerId: me().id, token: me().token, pin });
+        if (r.status === 200) {
+          storage.setPlayer({ status: 'local', token: '' });
+          changed();
+          return { ok: true, message: 'Online account deleted. Your progress stays on this phone.' };
+        }
+        if (r.status === 403 && r.body.error === 'pin') {
+          const n = r.body.triesLeft;
+          return { ok: false, code: 'pin', message: n === 1 ? 'Wrong PIN — 1 try left before a short lock.' : `Wrong PIN — ${n} tries left.` };
+        }
+        if (r.status === 403) return { ok: false, code: 'auth', message: 'Sign in again with your name and PIN first.' };
+        if (r.status === 429) {
+          const mins = Math.ceil((r.body.retryAfterSec || 900) / 60);
+          return { ok: false, code: 'locked', message: mins > 90 ? 'Too many wrong PINs — try again tomorrow.' : `Too many wrong PINs — try again in ${mins} min.` };
+        }
+        return NET;
+      } catch (_) { return NET; }
+    },
+
+    /**
      * A name kept on this phone while offline: once online, is it still free?
      * → 'pin' (free — ask for a PIN to reserve it) | 'taken' (someone got it
      *   first — ask for another) | 'later' | 'none'

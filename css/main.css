@@ -1629,3 +1629,5 @@ html.dev .dev-only:not(.snd-tests) { display: block !important; }
 .save-card .set-install { margin-top: 4px; }
 .wel-save { color: var(--ice, #6fe3ff); opacity: .85; margin-top: 4px; }
 .save-card .save-online { color: var(--ice, #6fe3ff); }
+.pl-delete { color: #ff9a9a; }
+#over-save[data-state="online"] { color: var(--ice, #6fe3ff); }
