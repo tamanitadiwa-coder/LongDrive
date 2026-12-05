@@ -42,7 +42,13 @@ export async function runChecks(api, { origin = '', onResult = () => {} } = {}) 
     // ---- 1. reachable + set up
     let r = await call('GET', '/v1/health');
     if (!check('Worker reachable (health)', r.status === 200 && r.body.ok === true, `HTTP ${r.status}`)) return done();
-    if (!check('PIN secret is set (PIN_PEPPER) — names can be claimed', r.body.ready === true, r.body.ready === false ? 'add the PIN_PEPPER secret' : '')) return done();
+    const pinOk = r.body.pin !== undefined ? r.body.pin === true : r.body.ready === true;
+    if (!check('PIN secret is set (PIN_PEPPER)', pinOk, pinOk ? '' : 'add PIN_PEPPER under Settings → Variables and Secrets (type Secret)')) return done();
+    if (r.body.db !== undefined) {
+      const why = { no_binding: 'the Worker has no D1 binding named DB', missing_tables: 'the tables could not be created', error: 'the database could not be read — see the Worker logs' }[r.body.db] || r.body.db;
+      if (!check('database connected and its tables ready (DB)', r.body.db === 'ok', r.body.db === 'ok' ? '' : why)) return done();
+    }
+    if (!check('ready to claim names', r.body.ready === true)) return done();
     if (origin) check('the game’s website is allowed to call it (CORS)', r.headers.get('Access-Control-Allow-Origin') === origin, r.headers.get('Access-Control-Allow-Origin') || 'no header');
 
     // ---- 2. names

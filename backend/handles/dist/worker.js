@@ -58,22 +58,22 @@ function normalizeHandle(raw) {
 }
 __name(normalizeHandle, "normalizeHandle");
 function validateHandle(raw) {
-  const handle = String(raw == null ? "" : raw).trim();
-  const fail = /* @__PURE__ */ __name((code, message) => ({ ok: false, code, message, handle }), "fail");
-  if (!handle) return fail("empty", "Enter a name to drive under.");
-  if (/\s/.test(handle)) return fail("space", "No spaces \u2014 try Night_Rider or NightRider.");
-  if (handle.length < HANDLE_MIN) return fail("short", `At least ${HANDLE_MIN} characters.`);
-  if (handle.length > HANDLE_MAX) return fail("long", `${HANDLE_MAX} characters at most.`);
-  if (!/^[A-Za-z0-9._-]+$/.test(handle)) return fail("chars", "Use letters, numbers and . _ - only.");
-  if (!/^[A-Za-z]/.test(handle)) return fail("start", "Start with a letter.");
-  if (/[._-]$/.test(handle)) return fail("end", "End with a letter or number.");
-  if (/[._-]{2}/.test(handle)) return fail("double", "Only one . _ or - in a row.");
-  const norm = normalizeHandle(handle);
+  const handle2 = String(raw == null ? "" : raw).trim();
+  const fail = /* @__PURE__ */ __name((code, message) => ({ ok: false, code, message, handle: handle2 }), "fail");
+  if (!handle2) return fail("empty", "Enter a name to drive under.");
+  if (/\s/.test(handle2)) return fail("space", "No spaces \u2014 try Night_Rider or NightRider.");
+  if (handle2.length < HANDLE_MIN) return fail("short", `At least ${HANDLE_MIN} characters.`);
+  if (handle2.length > HANDLE_MAX) return fail("long", `${HANDLE_MAX} characters at most.`);
+  if (!/^[A-Za-z0-9._-]+$/.test(handle2)) return fail("chars", "Use letters, numbers and . _ - only.");
+  if (!/^[A-Za-z]/.test(handle2)) return fail("start", "Start with a letter.");
+  if (/[._-]$/.test(handle2)) return fail("end", "End with a letter or number.");
+  if (/[._-]{2}/.test(handle2)) return fail("double", "Only one . _ or - in a row.");
+  const norm = normalizeHandle(handle2);
   if (norm.length < HANDLE_MIN) return fail("short", `At least ${HANDLE_MIN} letters or numbers.`);
   if (RESERVED.has(norm)) return fail("reserved", "That name is reserved \u2014 try another.");
   const plain = norm.replace(/[0-9]/g, (d) => LEET[d] || d);
   if (BLOCKED.some((w) => plain.includes(w) || norm.includes(w))) return fail("blocked", "That name isn\u2019t allowed \u2014 try another.");
-  return { ok: true, handle, norm };
+  return { ok: true, handle: handle2, norm };
 }
 __name(validateHandle, "validateHandle");
 var PIN_LENGTH = 4;
@@ -90,6 +90,44 @@ function validatePin(raw) {
   return { ok: true, pin };
 }
 __name(validatePin, "validatePin");
+
+// src/schema.js
+var SCHEMA_SQL = `-- LongDrive online registry (Cloudflare D1 / SQLite): driver names, PINs and
+-- cloud copies of progress.
+-- Uniqueness is enforced HERE, by the database, not by the game:
+-- two players claiming the same name at the same moment cannot both succeed.
+
+CREATE TABLE IF NOT EXISTS handles (
+  norm         TEXT NOT NULL UNIQUE,       -- lower-case, separators removed (see js/core/handle-rules.js)
+  display      TEXT NOT NULL,              -- as the player typed it, e.g. Night_Rider
+  player_id    TEXT NOT NULL UNIQUE,       -- random id created on the player's first device
+  pin_salt     TEXT NOT NULL,              -- random, per player
+  pin_hash     TEXT NOT NULL,              -- SHA-256(salt + ':' + PIN); the PIN itself is never stored
+  pin_fails    INTEGER NOT NULL DEFAULT 0, -- wrong PINs in a row (reset by a right one)
+  locked_until INTEGER NOT NULL DEFAULT 0, -- no PIN tries accepted before this time (ms)
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
+-- One row per device signed in as the player. The device keeps the token;
+-- only its hash is stored. Lets a phone sync without typing the PIN again.
+CREATE TABLE IF NOT EXISTS tokens (
+  token_hash   TEXT NOT NULL UNIQUE,
+  player_id    TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  used_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tokens_player ON tokens (player_id);
+
+-- The latest copy of each player's progress (the game's own save file).
+CREATE TABLE IF NOT EXISTS saves (
+  player_id    TEXT NOT NULL UNIQUE,
+  bundle       TEXT NOT NULL,              -- JSON, at most 64 KB
+  progress     REAL NOT NULL,              -- "how far along" \u2014 a copy with less progress never replaces one with more
+  rev          INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+`;
 
 // src/worker.js
 var PLAYER_ID = /^[A-Za-z0-9-]{16,64}$/;
@@ -176,8 +214,47 @@ async function savedCopy(env, playerId) {
   return env.DB.prepare("SELECT bundle, progress, rev FROM saves WHERE player_id = ?").bind(playerId).first();
 }
 __name(savedCopy, "savedCopy");
+var TABLES = ["handles", "tokens", "saves"];
+var isMissingSchema = /* @__PURE__ */ __name((e) => /no such table/i.test(String(e && (e.message || e))), "isMissingSchema");
+var schemaStatements = /* @__PURE__ */ __name(() => SCHEMA_SQL.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n").split(";").map((x) => x.trim()).filter(Boolean), "schemaStatements");
+async function ensureSchema(env) {
+  for (const q of schemaStatements()) await env.DB.prepare(q).run();
+}
+__name(ensureSchema, "ensureSchema");
+async function dbState(env) {
+  if (!env.DB || typeof env.DB.prepare !== "function") return "no_binding";
+  try {
+    const r = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${TABLES.map(() => "?").join(", ")})`).bind(...TABLES).all();
+    return (r.results || []).length === TABLES.length ? "ok" : "missing_tables";
+  } catch (e) {
+    console.error("LongDrive health: database check failed:", e && e.message);
+    return "error";
+  }
+}
+__name(dbState, "dbState");
 var worker_default = {
   async fetch(req, env) {
+    const spare = req.method === "POST" ? req.clone() : null;
+    try {
+      return await handle(req, env);
+    } catch (e) {
+      if (isMissingSchema(e) && env.DB) {
+        try {
+          console.warn("LongDrive: database tables missing \u2014 creating them from migrations/0001_init.sql");
+          await ensureSchema(env);
+          return await handle(spare || req, env);
+        } catch (e2) {
+          console.error("LongDrive: request failed after creating tables:", e2 && e2.message);
+        }
+      } else {
+        console.error("LongDrive: request failed:", e && e.message);
+      }
+      return json(req, env, 500, { error: "server", message: "Server problem \u2014 try again." });
+    }
+  }
+};
+async function handle(req, env) {
+  {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req, env) });
     const path = url.pathname.replace(/\/+$/, "");
@@ -201,7 +278,19 @@ var worker_default = {
     }
     __name(checkPin, "checkPin");
     try {
-      if (req.method === "GET" && path === "/v1/health") return json(req, env, 200, { ok: true, ready: pepperReady(env) });
+      if (req.method === "GET" && path === "/v1/health") {
+        let db = await dbState(env);
+        if (db === "missing_tables") {
+          try {
+            await ensureSchema(env);
+            db = await dbState(env);
+          } catch (e) {
+            console.error("LongDrive health: creating tables failed:", e && e.message);
+          }
+        }
+        const pin = pepperReady(env);
+        return json(req, env, 200, { ok: true, ready: pin && db === "ok", pin, db });
+      }
       if (req.method === "POST" && ["/v1/handles", "/v1/pin", "/v1/restore", "/v1/account/delete"].includes(path) && !pepperReady(env)) return notReady();
       const m = /^\/v1\/handles\/([^/]+)$/.exec(path);
       if (req.method === "GET" && m && m[1] !== "rename") {
@@ -307,10 +396,11 @@ var worker_default = {
       return json(req, env, 404, { error: "not_found" });
     } catch (e) {
       if (e instanceof SyntaxError || /too large|bad body/.test(String(e && e.message))) return json(req, env, 400, { error: "bad_request" });
-      return json(req, env, 500, { error: "server", message: "Server problem \u2014 try again." });
+      throw e;
     }
   }
-};
+}
+__name(handle, "handle");
 export {
   worker_default as default
 };

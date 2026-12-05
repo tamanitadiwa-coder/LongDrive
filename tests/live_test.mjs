@@ -16,7 +16,8 @@ if (!api) {
   rmSync(dir + '.wrangler', { recursive: true, force: true }); // fresh local database each run
   const port = 8790;
   const run = (args) => new Promise((res) => spawn('npx', args, { cwd: dir, stdio: 'ignore' }).on('exit', res));
-  await run(['wrangler', 'd1', 'migrations', 'apply', 'DB', '--local']);
+  // LONGDRIVE_SKIP_MIGRATIONS=1: start from an EMPTY database, as when a deploy skipped the migration
+  if (!process.env.LONGDRIVE_SKIP_MIGRATIONS) await run(['wrangler', 'd1', 'migrations', 'apply', 'DB', '--local']);
   proc = spawn('npx', ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1'], { cwd: dir, stdio: 'ignore', detached: true });
   api = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 60; i++) {
@@ -24,7 +25,7 @@ if (!api) {
     await new Promise((r) => setTimeout(r, 500));
   }
 }
-const where = process.env.LONGDRIVE_API ? `DEPLOYED Worker ${api}` : 'Cloudflare runtime (workerd) + local D1 via wrangler dev';
+const where = process.env.LONGDRIVE_API ? `DEPLOYED Worker ${api}` : `Cloudflare runtime (workerd) + local D1 via wrangler dev${process.env.LONGDRIVE_SKIP_MIGRATIONS ? ', starting with NO tables' : ''}`;
 const out = await runChecks(api, { origin: ORIGIN, onResult: (r) => console.log(`${r.ok ? 'PASS' : 'FAIL'} ${r.name}${r.detail ? '  [' + r.detail + ']' : ''}`) });
 console.log(`\n${out.passed}/${out.passed + out.failed} passed  (${where})`);
 if (proc) { try { process.kill(-proc.pid); } catch (_) {} }

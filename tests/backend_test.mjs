@@ -15,6 +15,12 @@ const check = (name, ok, detail = '') => { ok ? pass++ : fail++; console.log(`${
   check('backend/handles/src/handle-rules.js is an exact copy of js/core/handle-rules.js (plus its 3-line header)',
     worker.split('\n').slice(3).join('\n') === game, 'run: tools/sync-handle-rules.sh');
 }
+{
+  const { readFileSync } = await import('node:fs');
+  const mig = readFileSync(new URL('../backend/handles/migrations/0001_init.sql', import.meta.url), 'utf8');
+  const { SCHEMA_SQL } = await import('../backend/handles/src/schema.js');
+  check('src/schema.js embeds migrations/0001_init.sql exactly', SCHEMA_SQL === mig, 'run: tools/sync-schema.sh');
+}
 // ---- rules
 const ok = (h) => validateHandle(h).ok;
 check('valid names accepted', ['NightRider', 'Night_Rider', 'night.rider', 'Tadiwa', 'ZA-Racer9', 'abc', 'A234567890123456'].every(ok));
@@ -170,6 +176,31 @@ check('health: ready when the secret is set', (await call('GET', '/v1/health')).
   const short = await worker.fetch(new Request('https://h.example/v1/health'), { ...ex, PIN_PEPPER: 'short-secret' });
   check('a too-short secret is not accepted either', (await short.json()).ready === false);
 }
+// ---- a deployed database whose migration never ran (the HTTP 500 seen on the first deploy)
+{
+  const logs = [];
+  const orig = { error: console.error, warn: console.warn };
+  console.error = (...a) => logs.push(a.join(' ')); console.warn = (...a) => logs.push(a.join(' '));
+  try {
+    const bare = { DB: d1(':memory:', { migrate: false }), ALLOWED_ORIGINS: '*', PIN_PEPPER: PEPPER };
+    const go = async (path, body) => { const x = await worker.fetch(new Request('https://h.example' + path, { method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined }), bare); return { status: x.status, body: await x.json() }; };
+    let x = await go('/v1/handles', { handle: 'First_Driver', playerId: 'fresh-0000-0000-0000-000000000001', pin: '4827' });
+    check('tables missing: the FIRST claim still works — the Worker creates the tables from the migration and retries (201, not 500)', x.status === 201 && x.body.token, `HTTP ${x.status}`);
+    const tabs = bare.DB.raw.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name).join(',');
+    check('…exactly the migration’s tables and index were created', tabs === 'handles,saves,tokens,tokens_player', tabs);
+    x = await go('/v1/handles', { handle: 'first.driver', playerId: 'fresh-0000-0000-0000-000000000002', pin: '5038' });
+    check('…and uniqueness holds on the self-created tables', x.status === 409 && x.body.error === 'taken');
+    check('the repair is logged, and no log line contains a PIN', logs.some((l) => /tables missing/.test(l)) && !logs.some((l) => /4827|5038/.test(l)), logs.join(' | ').slice(0, 200));
+    const bare2 = { DB: d1(':memory:', { migrate: false }), ALLOWED_ORIGINS: '*', PIN_PEPPER: PEPPER };
+    let h = await (await worker.fetch(new Request('https://h.example/v1/health'), bare2)).json();
+    check('health on an empty database creates the tables and then reports db: ok, ready: true', h.ready === true && h.db === 'ok' && h.pin === true, JSON.stringify(h));
+    h = await (await worker.fetch(new Request('https://h.example/v1/health'), { ALLOWED_ORIGINS: '*', PIN_PEPPER: PEPPER })).json();
+    check('health without a DB binding: ready: false, db: "no_binding" (no false "ready")', h.ready === false && h.db === 'no_binding' && h.pin === true, JSON.stringify(h));
+    const nb = await worker.fetch(new Request('https://h.example/v1/handles', { method: 'POST', body: JSON.stringify({ handle: 'Lost_One', playerId: 'fresh-0000-0000-0000-000000000003', pin: '4827' }) }), { ALLOWED_ORIGINS: '*', PIN_PEPPER: PEPPER });
+    check('claim without a DB binding: a clean 500 (logged), never a crash', nb.status === 500 && logs.some((l) => /request failed/.test(l)));
+  } finally { console.error = orig.error; console.warn = orig.warn; }
+}
+check('health on a healthy database: { ok, ready, pin, db: "ok" }', JSON.stringify((await call('GET', '/v1/health')).body) === JSON.stringify({ ok: true, ready: true, pin: true, db: 'ok' }));
 // delete an account
 {
   let x = await call('POST', '/v1/handles', { handle: 'Temp_Driver', playerId: 'tmp1-0000-0000-0000-000000000009', pin: '2580' });

@@ -1,7 +1,9 @@
 // LongDrive — online registry: driver names, PINs and cloud copies of
 // progress. A Cloudflare Worker + D1 database on the free plan.
 //
-//   GET  /v1/health                    → { ok: true, ready }   ready: PIN_PEPPER secret is set (names can be claimed)
+//   GET  /v1/health                    → { ok: true, ready, pin, db }
+//                                        pin: PIN_PEPPER secret is set · db: 'ok' | 'no_binding' | 'missing_tables' | 'error'
+//                                        ready: both — names can be claimed
 //   GET  /v1/handles/:name             → { available, handle, norm }            (advisory only)
 //   POST /v1/handles                   { handle, playerId, pin }
 //                                      → 201 { handle, norm, playerId, token }  name claimed
@@ -32,6 +34,7 @@
 // secret the Worker refuses to claim names or check PINs at all.
 
 import { validateHandle, validatePin } from './handle-rules.js';
+import { SCHEMA_SQL } from './schema.js';
 
 const PLAYER_ID = /^[A-Za-z0-9-]{16,64}$/;
 const MAX_BUNDLE = 64 * 1024;
@@ -113,8 +116,57 @@ async function savedCopy(env, playerId) {
   return env.DB.prepare('SELECT bundle, progress, rev FROM saves WHERE player_id = ?').bind(playerId).first();
 }
 
+// ---- database tables ---------------------------------------------------------
+// The tables come from migrations/0001_init.sql (applied by `npm run deploy`).
+// If a deploy skipped that step, the Worker creates them itself the first time
+// it finds them missing (same SQL, every statement "IF NOT EXISTS", so it can
+// never touch existing data), instead of failing every request with HTTP 500.
+const TABLES = ['handles', 'tokens', 'saves'];
+const isMissingSchema = (e) => /no such table/i.test(String(e && (e.message || e)));
+// comments removed first: some contain ';' (the schema has no '--' inside strings)
+const schemaStatements = () => SCHEMA_SQL.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n')
+  .split(';').map((x) => x.trim()).filter(Boolean);
+async function ensureSchema(env) {
+  // one at a time, in order (the index needs its table first); each is IF NOT EXISTS
+  for (const q of schemaStatements()) await env.DB.prepare(q).run();
+}
+async function dbState(env) {
+  if (!env.DB || typeof env.DB.prepare !== 'function') return 'no_binding';
+  try {
+    const r = await env.DB.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${TABLES.map(() => '?').join(', ')})`)
+      .bind(...TABLES).all();
+    return (r.results || []).length === TABLES.length ? 'ok' : 'missing_tables';
+  } catch (e) {
+    console.error('LongDrive health: database check failed:', e && e.message);
+    return 'error';
+  }
+}
+
 export default {
   async fetch(req, env) {
+    // a POST body can only be read once: keep a copy for one retry after creating the tables
+    const spare = req.method === 'POST' ? req.clone() : null;
+    try {
+      return await handle(req, env);
+    } catch (e) {
+      if (isMissingSchema(e) && env.DB) {
+        try {
+          console.warn('LongDrive: database tables missing — creating them from migrations/0001_init.sql');
+          await ensureSchema(env);
+          return await handle(spare || req, env);
+        } catch (e2) {
+          console.error('LongDrive: request failed after creating tables:', e2 && e2.message);
+        }
+      } else {
+        console.error('LongDrive: request failed:', e && e.message);
+      }
+      return json(req, env, 500, { error: 'server', message: 'Server problem — try again.' });
+    }
+  },
+};
+
+async function handle(req, env) {
+  {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(req, env) });
     const path = url.pathname.replace(/\/+$/, '');
@@ -138,7 +190,14 @@ export default {
       return json(req, env, 403, { error: 'pin', triesLeft: PIN_TRIES - (fails % PIN_TRIES), message: 'Wrong PIN.' });
     }
     try {
-      if (req.method === 'GET' && path === '/v1/health') return json(req, env, 200, { ok: true, ready: pepperReady(env) });
+      if (req.method === 'GET' && path === '/v1/health') {
+        let db = await dbState(env);
+        if (db === 'missing_tables') {
+          try { await ensureSchema(env); db = await dbState(env); } catch (e) { console.error('LongDrive health: creating tables failed:', e && e.message); }
+        }
+        const pin = pepperReady(env);
+        return json(req, env, 200, { ok: true, ready: pin && db === 'ok', pin, db });
+      }
       if (req.method === 'POST' && ['/v1/handles', '/v1/pin', '/v1/restore', '/v1/account/delete'].includes(path) && !pepperReady(env)) return notReady();
 
       // ---- availability (advisory only)
@@ -271,7 +330,7 @@ export default {
       return json(req, env, 404, { error: 'not_found' });
     } catch (e) {
       if (e instanceof SyntaxError || /too large|bad body/.test(String(e && e.message))) return json(req, env, 400, { error: 'bad_request' });
-      return json(req, env, 500, { error: 'server', message: 'Server problem — try again.' });
+      throw e; // logged (never with the request body) and answered with 500 by fetch() above
     }
-  },
-};
+  }
+}

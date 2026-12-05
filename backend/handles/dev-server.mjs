@@ -13,10 +13,10 @@ import { DatabaseSync } from 'node:sqlite';
 import worker from './src/worker.js';
 
 /** The small part of the D1 API the worker uses, over node:sqlite. */
-export function d1(file = ':memory:') {
+export function d1(file = ':memory:', { migrate = true } = {}) {
   const db = new DatabaseSync(file);
   const dir = new URL('./migrations/', import.meta.url);
-  for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(f, dir), 'utf8'));
+  if (migrate) for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(f, dir), 'utf8'));
   return {
     raw: db,
     /** D1 batch(): all statements in one transaction (all or nothing). */
