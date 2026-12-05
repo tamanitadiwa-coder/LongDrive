@@ -47,6 +47,11 @@ See the step-by-step list in the LongDrive chat, or:
    - Tap **Create and deploy**; wait for the build to finish (≈1–2 min).
 4. Copy the Worker address (`https://longdrive.<you>.workers.dev`).
    Open `<address>/v1/health` → must show `{"ok":true,"ready":true,"pin":true,"db":"ok"}`.
+   When `pin` is false, `pinProblem` says why: `missing` (the live version has no
+   PIN_PEPPER), `not_text` (not a plain Secret), `too_short`, `example_value`;
+   `version` names the deployed version that answered.
+   `wrangler.json` lists PIN_PEPPER under `secrets.required`, so a deploy whose
+   Worker lacks the secret FAILS with a clear error instead of going live.
    (`pin:false` → PIN_PEPPER missing from Settings → Variables and Secrets;
    `db:"no_binding"` → no D1 binding named `DB`; `db:"error"` → see the Worker's logs.)
 5. Open `https://tamanitadiwa-coder.github.io/LongDrive/check.html?api=<address>`
@@ -66,7 +71,7 @@ secret `PIN_PEPPER` = your secret. Continue at step 4.
 ## API
 | | |
 |---|---|
-| `GET /v1/health` | `{ ok, ready, pin, db }` — `pin`: secret set · `db`: `ok` / `no_binding` / `missing_tables` / `error` · `ready`: both |
+| `GET /v1/health` | `{ ok, ready, pin, db, pinProblem?, version }` — `pin`: secret set · `db`: `ok` / `no_binding` / `missing_tables` / `error` · `ready`: both |
 | `GET /v1/handles/:name` | `{ available }` — advisory only |
 | `POST /v1/handles` `{ handle, playerId, pin }` | `201 { handle, playerId, token }` · `409 taken` · `400` |
 | `POST /v1/handles/rename` `{ handle, playerId, token }` | `200` · `409 taken` · `403` |

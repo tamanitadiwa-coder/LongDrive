@@ -174,7 +174,16 @@ check('health: ready when the secret is set', (await call('GET', '/v1/health')).
   const x = await worker.fetch(new Request('https://h.example/v1/health'), ex);
   check('the public example value is never accepted as the secret (left unchanged by mistake → not ready)', (await x.json()).ready === false);
   const short = await worker.fetch(new Request('https://h.example/v1/health'), { ...ex, PIN_PEPPER: 'short-secret' });
-  check('a too-short secret is not accepted either', (await short.json()).ready === false);
+  const sj = await short.json();
+  check('a too-short secret is not accepted either — health says why (pinProblem: too_short), never the value', sj.ready === false && sj.pinProblem === 'too_short' && !JSON.stringify(sj).includes('short-secret'));
+  const exj = await (await worker.fetch(new Request('https://h.example/v1/health'), ex)).json();
+  check('…example value → pinProblem: example_value', exj.pinProblem === 'example_value');
+  const miss = await (await worker.fetch(new Request('https://h.example/v1/health'), { DB: env.DB, ALLOWED_ORIGINS: '*' })).json();
+  check('…no PIN_PEPPER on this version → pinProblem: missing', miss.pin === false && miss.pinProblem === 'missing');
+  const obj = await (await worker.fetch(new Request('https://h.example/v1/health'), { DB: env.DB, ALLOWED_ORIGINS: '*', PIN_PEPPER: { get: async () => 'x'.repeat(40) } })).json();
+  check('…a Secrets Store-style binding (an object, not text) → pinProblem: not_text', obj.pinProblem === 'not_text');
+  const ver = await (await worker.fetch(new Request('https://h.example/v1/health'), { ...env, CF_VERSION_METADATA: { id: 'cba9968a-1111-2222-3333-444455556666' } })).json();
+  check('health names the deployed version that answered (first 8 characters)', ver.version === 'cba9968a' && ver.ready === true && !('pinProblem' in ver));
 }
 // ---- a deployed database whose migration never ran (the HTTP 500 seen on the first deploy)
 {

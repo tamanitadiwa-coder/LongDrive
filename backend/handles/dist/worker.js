@@ -179,7 +179,16 @@ async function pinHash(env, salt, pin) {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 __name(pinHash, "pinHash");
-var pepperReady = /* @__PURE__ */ __name((env) => typeof env.PIN_PEPPER === "string" && env.PIN_PEPPER.length >= 20 && !/paste-a-long-random-secret/.test(env.PIN_PEPPER), "pepperReady");
+function pepperProblem(env) {
+  const v = env.PIN_PEPPER;
+  if (v === void 0) return "missing";
+  if (typeof v !== "string") return "not_text";
+  if (v.length < 20) return "too_short";
+  if (/paste-a-long-random-secret/.test(v)) return "example_value";
+  return "";
+}
+__name(pepperProblem, "pepperProblem");
+var pepperReady = /* @__PURE__ */ __name((env) => pepperProblem(env) === "", "pepperReady");
 function same(a, b) {
   if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
   let x = 0;
@@ -289,7 +298,10 @@ async function handle(req, env) {
           }
         }
         const pin = pepperReady(env);
-        return json(req, env, 200, { ok: true, ready: pin && db === "ok", pin, db });
+        const out = { ok: true, ready: pin && db === "ok", pin, db };
+        if (!pin) out.pinProblem = pepperProblem(env);
+        if (env.CF_VERSION_METADATA && env.CF_VERSION_METADATA.id) out.version = String(env.CF_VERSION_METADATA.id).slice(0, 8);
+        return json(req, env, 200, out);
       }
       if (req.method === "POST" && ["/v1/handles", "/v1/pin", "/v1/restore", "/v1/account/delete"].includes(path) && !pepperReady(env)) return notReady();
       const m = /^\/v1\/handles\/([^/]+)$/.exec(path);

@@ -4,6 +4,8 @@
 //   GET  /v1/health                    → { ok: true, ready, pin, db }
 //                                        pin: PIN_PEPPER secret is set · db: 'ok' | 'no_binding' | 'missing_tables' | 'error'
 //                                        ready: both — names can be claimed
+//                                        pinProblem (only when pin is false): missing | not_text | too_short | example_value
+//                                        version: first 8 characters of the deployed version id
 //   GET  /v1/handles/:name             → { available, handle, norm }            (advisory only)
 //   POST /v1/handles                   { handle, playerId, pin }
 //                                      → 201 { handle, norm, playerId, token }  name claimed
@@ -81,7 +83,16 @@ async function pinHash(env, salt, pin) {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 // the example value from .dev.vars.example is public, so it never counts as a secret
-const pepperReady = (env) => typeof env.PIN_PEPPER === 'string' && env.PIN_PEPPER.length >= 20 && !/paste-a-long-random-secret/.test(env.PIN_PEPPER);
+/** Why the PIN secret is not usable, or '' when it is. Says nothing about the value itself. */
+function pepperProblem(env) {
+  const v = env.PIN_PEPPER;
+  if (v === undefined) return 'missing';          // this deployed version has no binding named PIN_PEPPER
+  if (typeof v !== 'string') return 'not_text';   // a binding of another kind (e.g. Secrets Store) — needs type "Secret"
+  if (v.length < 20) return 'too_short';
+  if (/paste-a-long-random-secret/.test(v)) return 'example_value';
+  return '';
+}
+const pepperReady = (env) => pepperProblem(env) === '';
 /** Constant-time compare of two hex strings of equal length. */
 function same(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
@@ -196,7 +207,11 @@ async function handle(req, env) {
           try { await ensureSchema(env); db = await dbState(env); } catch (e) { console.error('LongDrive health: creating tables failed:', e && e.message); }
         }
         const pin = pepperReady(env);
-        return json(req, env, 200, { ok: true, ready: pin && db === 'ok', pin, db });
+        const out = { ok: true, ready: pin && db === 'ok', pin, db };
+        if (!pin) out.pinProblem = pepperProblem(env);
+        // which deployed version answered (compare with Cloudflare → Deployments)
+        if (env.CF_VERSION_METADATA && env.CF_VERSION_METADATA.id) out.version = String(env.CF_VERSION_METADATA.id).slice(0, 8);
+        return json(req, env, 200, out);
       }
       if (req.method === 'POST' && ['/v1/handles', '/v1/pin', '/v1/restore', '/v1/account/delete'].includes(path) && !pepperReady(env)) return notReady();
 

@@ -43,7 +43,13 @@ export async function runChecks(api, { origin = '', onResult = () => {} } = {}) 
     let r = await call('GET', '/v1/health');
     if (!check('Worker reachable (health)', r.status === 200 && r.body.ok === true, `HTTP ${r.status}`)) return done();
     const pinOk = r.body.pin !== undefined ? r.body.pin === true : r.body.ready === true;
-    if (!check('PIN secret is set (PIN_PEPPER)', pinOk, pinOk ? '' : 'add PIN_PEPPER under Settings → Variables and Secrets (type Secret)')) return done();
+    const pinWhy = {
+      missing: `the deployed version${r.body.version ? ' ' + r.body.version : ''} has no PIN_PEPPER — the secret isn’t attached to the version that is live`,
+      not_text: 'PIN_PEPPER is not a plain Secret (e.g. a Secrets Store binding) — it must be type “Secret”',
+      too_short: 'PIN_PEPPER is shorter than 20 characters',
+      example_value: 'PIN_PEPPER is still the example text',
+    }[r.body.pinProblem] || 'add PIN_PEPPER under Settings → Variables and Secrets (type Secret)';
+    if (!check('PIN secret is set (PIN_PEPPER)', pinOk, pinOk ? '' : pinWhy)) return done();
     if (r.body.db !== undefined) {
       const why = { no_binding: 'the Worker has no D1 binding named DB', missing_tables: 'the tables could not be created', error: 'the database could not be read — see the Worker logs' }[r.body.db] || r.body.db;
       if (!check('database connected and its tables ready (DB)', r.body.db === 'ok', r.body.db === 'ok' ? '' : why)) return done();
