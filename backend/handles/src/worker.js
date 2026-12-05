@@ -21,7 +21,19 @@
 //                                        synced (baseRev ≠ rev): merge it in first, then upload again
 //                                      → 409 { error: 'behind', bundle, rev }  it has more progress than this copy
 //   POST /v1/load                      { playerId, token } → 200 { handle, norm, bundle|null, rev }
-//   POST /v1/account/delete            { playerId, token, pin } → 200   name released, progress + sign-ins deleted
+//   POST /v1/account/delete            { playerId, token, pin } → 200   name released, progress, sign-ins
+//                                        and leaderboard entry deleted
+//
+// Leaderboard (v0.8.0):
+//   POST /v1/runs                      { playerId, token, run }  (a finished run; see src/run-rules.js)
+//                                      → 200 { accepted, duplicate, before, after, improvedDistance, improvedScore,
+//                                              top100, worldRecord, total }
+//                                      → 422 { error: <rule>, message }   the run is not one the game can produce
+//                                      → 409 { error: 'overlap' }          overlaps another run of this driver
+//                                      → 429 { error: 'slow_down', retryAfterSec } · 403 sign-in
+//   GET  /v1/leaderboard?offset=0&limit=100 → { total, rows: [{ rank, name, distance, score, runs, car }], at }
+//                                        public: names and numbers only — never ids, PINs or tokens
+//   POST /v1/leaderboard/me            { playerId, token } → { total, me: row|null, around: [rows] }
 //
 // No database credential ever reaches the game: the database is bound to
 // the Worker inside Cloudflare. A device proves who it is with a random
@@ -37,6 +49,7 @@
 
 import { validateHandle, validatePin } from './handle-rules.js';
 import { SCHEMA_SQL } from './schema.js';
+import { checkRun } from './run-rules.js';
 
 const PLAYER_ID = /^[A-Za-z0-9-]{16,64}$/;
 const MAX_BUNDLE = 64 * 1024;
@@ -123,6 +136,35 @@ async function who(env, playerId, token) {
   if (!row || row.player_id !== playerId) return null;
   return env.DB.prepare('SELECT norm, display, player_id FROM handles WHERE player_id = ?').bind(playerId).first();
 }
+// ---- leaderboard -----------------------------------------------------------------
+const RUNS_PER_MINUTE = 30;             // an offline queue can send a burst; more than this is not a game
+const BOARD_MAX_LIMIT = 100;
+const BOARD_MAX_OFFSET = 100000;
+const BOARD_CACHE_MS = 20000;           // public pages are shared between requests for 20 s
+const boardCache = new Map();           // per Worker instance (the Cache API does nothing on workers.dev)
+const ORDER = 'l.best_distance DESC, l.best_score DESC, l.best_at ASC';
+const ROW = 'h.display AS name, l.best_distance AS distance, l.best_score AS score, l.runs AS runs, l.best_car AS car';
+
+/** 1-based rank of a leaderboard entry (distance, then score, then who got there first). */
+async function rankOf(env, e) {
+  const r = await env.DB.prepare(
+    'SELECT COUNT(*) AS n FROM leaderboard WHERE best_distance > ?1 OR (best_distance = ?1 AND (best_score > ?2 OR (best_score = ?2 AND best_at < ?3)))'
+  ).bind(e.best_distance, e.best_score, e.best_at).first();
+  return (r ? r.n : 0) + 1;
+}
+async function boardEntry(env, playerId) {
+  return env.DB.prepare('SELECT best_distance, best_score, best_car, runs, best_at FROM leaderboard WHERE player_id = ?').bind(playerId).first();
+}
+async function boardTotal(env) {
+  const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM leaderboard').first();
+  return r ? r.n : 0;
+}
+async function boardPage(env, offset, limit) {
+  const r = await env.DB.prepare(`SELECT ${ROW} FROM leaderboard l JOIN handles h ON h.player_id = l.player_id ORDER BY ${ORDER} LIMIT ? OFFSET ?`)
+    .bind(limit, offset).all();
+  return (r.results || []).map((x, i) => ({ rank: offset + i + 1, name: x.name, distance: x.distance, score: x.score, runs: x.runs, car: x.car }));
+}
+
 async function savedCopy(env, playerId) {
   return env.DB.prepare('SELECT bundle, progress, rev FROM saves WHERE player_id = ?').bind(playerId).first();
 }
@@ -132,7 +174,7 @@ async function savedCopy(env, playerId) {
 // If a deploy skipped that step, the Worker creates them itself the first time
 // it finds them missing (same SQL, every statement "IF NOT EXISTS", so it can
 // never touch existing data), instead of failing every request with HTTP 500.
-const TABLES = ['handles', 'tokens', 'saves'];
+const TABLES = ['handles', 'tokens', 'saves', 'leaderboard', 'run_submissions'];
 const isMissingSchema = (e) => /no such table/i.test(String(e && (e.message || e)));
 // comments removed first: some contain ';' (the schema has no '--' inside strings)
 const schemaStatements = () => SCHEMA_SQL.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n')
@@ -258,6 +300,7 @@ async function handle(req, env) {
           if (isUnique(e, 'norm')) return json(req, env, 409, { error: 'taken', message: 'That name is taken — try another.' });
           throw e;
         }
+        boardCache.clear();
         return json(req, env, 200, { handle: v.handle, norm: v.norm });
       }
 
@@ -326,6 +369,94 @@ async function handle(req, env) {
         return json(req, env, 200, { handle: me.display, norm: me.norm, bundle: s ? s.bundle : null, rev: s ? s.rev : 0 });
       }
 
+      // ---- leaderboard: submit a finished run
+      if (req.method === 'POST' && path === '/v1/runs') {
+        const b = await readBody(req);
+        const me = await who(env, b.playerId, b.token);
+        if (!me) return deny();
+        const c = checkRun(b.run, now);
+        if (!c.ok) return json(req, env, 422, { error: c.code, message: c.message });
+        const run = c.run, pid = me.player_id;
+        const before = await boardEntry(env, pid);
+        const standing = async (extra) => {
+          const after = await boardEntry(env, pid);
+          const total = await boardTotal(env);
+          return json(req, env, 200, { total, after: after && { distance: after.best_distance, score: after.best_score, runs: after.runs, car: after.best_car, rank: await rankOf(env, after) }, ...extra });
+        };
+        // the same run twice (a retry, or two phones sending one queue): counted once
+        if (await env.DB.prepare('SELECT 1 FROM run_submissions WHERE player_id = ? AND run_id = ?').bind(pid, run.id).first()) {
+          return standing({ accepted: false, duplicate: true });
+        }
+        const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM run_submissions WHERE player_id = ? AND received_at > ?').bind(pid, now - 60000).first();
+        if (recent && recent.n >= RUNS_PER_MINUTE) return json(req, env, 429, { error: 'slow_down', retryAfterSec: 60, message: 'Too many runs at once — try again in a minute.' });
+        // one driver can't be in two runs at the same time
+        const clash = await env.DB.prepare('SELECT 1 FROM run_submissions WHERE player_id = ? AND started_at < ? AND ended_at > ? LIMIT 1')
+          .bind(pid, run.endedAt - 1000, run.startedAt + 1000).first();
+        if (clash) return json(req, env, 409, { error: 'overlap', message: 'This run overlaps another of your runs.' });
+        const top = await env.DB.prepare('SELECT best_distance FROM leaderboard ORDER BY best_distance DESC LIMIT 1').first();
+        const rankBefore = before ? await rankOf(env, before) : null;
+        const ins = await env.DB.prepare('INSERT OR IGNORE INTO run_submissions (player_id, run_id, started_at, ended_at, distance, score, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .bind(pid, run.id, run.startedAt, run.endedAt, run.distance, run.score, now).run();
+        if (!ins.meta || !ins.meta.changes) return standing({ accepted: false, duplicate: true }); // lost a race with the same run
+        // one atomic statement: bests only ever go up; every SET sees the row as it was
+        await env.DB.prepare(
+          'INSERT INTO leaderboard (player_id, best_distance, best_score, best_car, runs, best_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ' +
+          'ON CONFLICT(player_id) DO UPDATE SET ' +
+          'best_car = CASE WHEN excluded.best_distance > leaderboard.best_distance THEN excluded.best_car ELSE leaderboard.best_car END, ' +
+          'best_at = CASE WHEN excluded.best_distance > leaderboard.best_distance THEN excluded.best_at ELSE leaderboard.best_at END, ' +
+          'best_distance = MAX(leaderboard.best_distance, excluded.best_distance), ' +
+          'best_score = MAX(leaderboard.best_score, excluded.best_score), ' +
+          'runs = MAX(leaderboard.runs + 1, excluded.runs), updated_at = excluded.updated_at'
+        ).bind(pid, run.distance, run.score, run.car, Math.max(1, run.careerRuns), now, now).run();
+        const after = await boardEntry(env, pid);
+        const rankAfter = await rankOf(env, after);
+        const improvedDistance = !before || after.best_distance > before.best_distance;
+        boardCache.clear();
+        return json(req, env, 200, {
+          accepted: true, duplicate: false,
+          run: { distance: run.distance, score: run.score },
+          before: before && { distance: before.best_distance, score: before.best_score, rank: rankBefore },
+          after: { distance: after.best_distance, score: after.best_score, runs: after.runs, car: after.best_car, rank: rankAfter },
+          improvedDistance, improvedScore: !before || after.best_score > before.best_score,
+          top100: rankAfter <= 100 && (rankBefore == null || rankBefore > 100),
+          worldRecord: improvedDistance && rankAfter === 1 && run.distance > (top ? top.best_distance : 0),
+          total: await boardTotal(env),
+        });
+      }
+
+      // ---- leaderboard: public page (Top 100 by default)
+      if (req.method === 'GET' && path === '/v1/leaderboard') {
+        const offset = Math.min(BOARD_MAX_OFFSET, Math.max(0, parseInt(url.searchParams.get('offset'), 10) || 0));
+        const limit = Math.min(BOARD_MAX_LIMIT, Math.max(1, parseInt(url.searchParams.get('limit'), 10) || BOARD_MAX_LIMIT));
+        const key = `${offset}:${limit}`;
+        let hit = boardCache.get(key);
+        if (!hit || now - hit.at > BOARD_CACHE_MS) {
+          hit = { at: now, body: { total: await boardTotal(env), offset, rows: await boardPage(env, offset, limit), at: now } };
+          boardCache.set(key, hit);
+          if (boardCache.size > 50) boardCache.delete(boardCache.keys().next().value);
+        }
+        const r = json(req, env, 200, hit.body);
+        r.headers.set('Cache-Control', 'public, max-age=20');
+        return r;
+      }
+
+      // ---- leaderboard: my position, wherever it is (signed-in phone)
+      if (req.method === 'POST' && path === '/v1/leaderboard/me') {
+        const b = await readBody(req);
+        const me = await who(env, b.playerId, b.token);
+        if (!me) return deny();
+        const e = await boardEntry(env, me.player_id);
+        const total = await boardTotal(env);
+        if (!e) return json(req, env, 200, { total, me: null, around: [] });
+        const rank = await rankOf(env, e);
+        const start = Math.max(0, rank - 4);
+        return json(req, env, 200, {
+          total,
+          me: { rank, name: me.display, distance: e.best_distance, score: e.best_score, runs: e.runs, car: e.best_car },
+          around: await boardPage(env, start, 7),
+        });
+      }
+
       // ---- delete the account (needs the device AND the PIN): name released, everything removed
       if (req.method === 'POST' && path === '/v1/account/delete') {
         const b = await readBody(req);
@@ -337,8 +468,11 @@ async function handle(req, env) {
         await env.DB.batch([
           env.DB.prepare('DELETE FROM saves WHERE player_id = ?').bind(me.player_id),
           env.DB.prepare('DELETE FROM tokens WHERE player_id = ?').bind(me.player_id),
+          env.DB.prepare('DELETE FROM leaderboard WHERE player_id = ?').bind(me.player_id),
+          env.DB.prepare('DELETE FROM run_submissions WHERE player_id = ?').bind(me.player_id),
           env.DB.prepare('DELETE FROM handles WHERE player_id = ?').bind(me.player_id),
         ]);
+        boardCache.clear(); // the deleted driver leaves the public ranking at once (this instance)
         return json(req, env, 200, { ok: true });
       }
 

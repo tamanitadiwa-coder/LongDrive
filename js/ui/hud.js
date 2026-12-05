@@ -69,6 +69,7 @@ export function createHud(root, handlers) {
         <button class="btn primary" id="menu-play" type="button">Play</button>
         <button class="btn ghost" id="menu-garage" type="button">Garage</button>
         <button class="btn ghost" id="menu-records" type="button">Records</button>
+        <button class="btn ghost" id="menu-board" type="button" hidden>Ranking</button>
         <button class="btn ghost" id="menu-settings" type="button">Settings</button>
       </nav>
       <div class="np-chip" data-np><span class="np-note" aria-hidden="true">♪</span><span class="np-chip-title">—</span><button class="np-chip-skip" type="button" data-np-skip aria-label="Next song">›</button></div>
@@ -94,6 +95,10 @@ export function createHud(root, handlers) {
         <div><dt>NEAR MISSES</dt><dd id="over-near">0</dd></div>
         <div><dt>TOP COMBO</dt><dd id="over-combo">—</dd></div>
       </dl>
+      <div class="over-rank" id="over-rank" hidden>
+        <p class="or-dist" id="or-dist"></p>
+        <p class="or-global" id="or-global" aria-live="polite"></p>
+      </div>
       <p class="unlock" id="over-unlock"></p>
       <p class="career" id="over-career"></p>
       <p class="save-line" id="over-save" aria-live="polite"></p>
@@ -113,6 +118,19 @@ export function createHud(root, handlers) {
       <div class="scr-head"><button class="top-back" type="button" data-back aria-label="Back">‹ Back</button><p class="eyebrow">RECORDS</p></div>
       <div class="rec-list" id="rec-list"></div>
       <p class="rec-note" id="rec-note">Your records on this device.</p>
+    </section>
+
+    <section class="screen dim" id="scr-board" data-ui data-scroll aria-label="World ranking">
+      <div class="scr-head"><button class="top-back" type="button" data-back aria-label="Back">‹ Back</button><p class="eyebrow">WORLD RANKING</p>
+        <button class="top-back lb-refresh" id="lb-refresh" type="button" aria-label="Refresh">↻ Refresh</button></div>
+      <p class="lb-sub" id="lb-sub">Longest single run</p>
+      <div class="lb-me" id="lb-me" hidden>
+        <p class="lb-me-text" id="lb-me-text"></p>
+        <button class="btn ghost small" id="lb-find" type="button" hidden>Show my position</button>
+      </div>
+      <p class="lb-state" id="lb-state" role="status"></p>
+      <ol class="lb-list" id="lb-list" aria-label="Top 100"></ol>
+      <ol class="lb-list lb-around" id="lb-around" aria-label="Around you" hidden></ol>
     </section>
 
     <section class="screen dim" id="scr-sound" data-ui data-scroll aria-label="Settings">
@@ -227,10 +245,14 @@ export function createHud(root, handlers) {
   $('menu-settings').addEventListener('click', () => openSound(true));
   $('menu-install').addEventListener('click', () => handlers.onInstall && handlers.onInstall());
   $('menu-records').addEventListener('click', () => hud.openRecords(true));
+  $('menu-board').addEventListener('click', () => handlers.onBoard && handlers.onBoard(true));
+  $('lb-refresh').addEventListener('click', () => handlers.onBoardRefresh && handlers.onBoardRefresh());
+  $('lb-find').addEventListener('click', () => handlers.onBoardFind && handlers.onBoardFind());
   // every "‹ Back" at the top of a screen
   for (const b of root.querySelectorAll('[data-back]')) {
     b.addEventListener('click', () => {
       if (b.closest('#scr-records')) hud.openRecords(false);
+      else if (b.closest('#scr-board')) handlers.onBoard && handlers.onBoard(false);
       else if (b.closest('#scr-sound')) openSound(false);
     });
   }
@@ -445,6 +467,60 @@ export function createHud(root, handlers) {
       hud.padClear();
     },
     get recordsOpen() { return root.querySelector('#scr-records').classList.contains('on'); },
+
+    // ---- World ranking ----
+    setBoardButton(on) { root.querySelector('#menu-board').hidden = !on; },
+    openBoard(on) {
+      const scr = root.querySelector('#scr-board');
+      show(scr, on);
+      root.classList.toggle('board-open', on);
+      if (on) scr.scrollTop = 0;
+      hud.padClear();
+    },
+    get boardOpen() { return root.querySelector('#scr-board').classList.contains('on'); },
+    /**
+     * Draw the ranking. m: { state: 'loading'|'ok'|'empty'|'offline'|'error'|'off', message,
+     *   rows, total, at, cached, meName, me: row|null, meText, canFind, around: rows }
+     */
+    renderBoard(m) {
+      const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const km = (d) => (d / 1000).toFixed(2);
+      const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const mine = norm(m.meName);
+      const row = (x) => `<li class="lb-row${mine && norm(x.name) === mine ? ' me' : ''}${x.rank <= 3 ? ' podium' : ''}" data-rank="${x.rank}">
+        <span class="lb-rank">${x.rank}</span>
+        <span class="lb-name">${esc(x.name)}<small>${esc(m.carName ? m.carName(x.car) : x.car)} · ${x.runs} run${x.runs === 1 ? '' : 's'}</small></span>
+        <span class="lb-dist">${km(x.distance)}<i> KM</i><small>${x.score.toLocaleString('en-US')} PTS</small></span></li>`;
+      root.querySelector('#lb-state').textContent = m.message || '';
+      root.querySelector('#lb-state').dataset.state = m.state;
+      root.querySelector('#lb-sub').textContent = m.total ? `Longest single run · ${m.total.toLocaleString('en-US')} driver${m.total === 1 ? '' : 's'}` : 'Longest single run';
+      root.querySelector('#lb-list').innerHTML = (m.rows || []).map(row).join('');
+      const around = root.querySelector('#lb-around');
+      around.hidden = !(m.around && m.around.length);
+      around.innerHTML = (m.around || []).map(row).join('');
+      const meBox = root.querySelector('#lb-me');
+      meBox.hidden = !m.meText;
+      root.querySelector('#lb-me-text').innerHTML = m.meText || '';
+      root.querySelector('#lb-find').hidden = !m.canFind;
+    },
+    /** Scroll the driver's own row into view and pulse it. */
+    showMyRow() {
+      const scr = root.querySelector('#scr-board');
+      const el = scr.querySelector('.lb-row.me');
+      if (!el) return false;
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse');
+      return true;
+    },
+    /** Game over: distance + personal best, and the world-ranking line. tone: ''|'good'|'record'|'muted' */
+    setOverRank({ dist, global, tone = '' } = {}) {
+      const box = root.querySelector('#over-rank');
+      box.hidden = !dist && !global;
+      root.querySelector('#or-dist').innerHTML = dist || '';
+      const g = root.querySelector('#or-global');
+      g.textContent = global || '';
+      g.dataset.tone = tone;
+    },
     /** A yes/no question over the current screen. cb(true|false). */
     ask({ title, text = '', yes, no }, cb) {
       el.cfTitle.textContent = title;
@@ -503,7 +579,7 @@ export function createHud(root, handlers) {
     // (and sliders) of whatever screen is on top; ✕/A presses it.
     padFocusables() {
       const gar = root.querySelector('#scr-garage.on');
-      const top = root.querySelector('#scr-confirm.on') || root.querySelector('#scr-install.on') || root.querySelector('#scr-welcome.on') || root.querySelector('#scr-records.on');
+      const top = root.querySelector('#scr-confirm.on') || root.querySelector('#scr-install.on') || root.querySelector('#scr-welcome.on') || root.querySelector('#scr-records.on') || root.querySelector('#scr-board.on');
       const layer = top || (soundOpen ? el.soundScr : gar || root.querySelector('.screen.on:not(#scr-sound)'));
       const list = layer ? [...layer.querySelectorAll('button, input[type=range]')] : [];
       if (!top && !soundOpen && !gar && el.sound.classList.contains('on')) list.push(el.sound);

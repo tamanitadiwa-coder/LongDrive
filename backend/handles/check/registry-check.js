@@ -7,11 +7,13 @@
 //     or the deployed Worker: LONGDRIVE_API=https://… node tests/live_test.mjs)
 //
 // It creates two throwaway drivers (names starting "Chk"), checks every
-// promise the game relies on, then deletes the first. The second is used for
+// promise the game relies on, then deletes the first — which also removes
+// its test runs from the public leaderboard. The second is used for
 // the wrong-PIN lock, so it stays locked and can't be deleted; it holds no
 // progress and its name is random. Nothing a real player owns is touched.
 
 import { validateHandle } from '../src/handle-rules.js';
+import { distanceAt } from '../src/run-rules.js';
 
 const rnd = (n) => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('');
 function testName() {
@@ -112,11 +114,43 @@ export async function runChecks(api, { origin = '', onResult = () => {} } = {}) 
     r = await call('POST', '/v1/load', { playerId: PB, token: tokB });
     check('…a phone already signed in keeps working during a lock', r.status === 200);
 
-    // ---- 6. clean up the first driver
+    // ---- 6. leaderboard (v0.8.0): the test driver's runs, then removed with the account
+    const lbRun = (sec, extra = {}) => {
+      const start = Date.now() - 6 * 3600 * 1000 + Math.floor(sec * 997) + (extra.offsetMs || 0);
+      const distance = Math.floor(distanceAt(sec));
+      return { id: start.toString(36) + '-' + rnd(6), distance, score: distance, timeSec: sec, endedAt: start + Math.ceil(sec * 1000) + 40, nearMisses: 0, bestCombo: 0, car: 'coupe' };
+    };
+    const tok3 = newPin.body.token || tok2;
+    const r1 = lbRun(45, { offsetMs: 0 }), r2 = lbRun(20, { offsetMs: 3600 * 1000 });
+    r = await call('POST', '/v1/runs', { playerId: P, token: tok3, run: r1 });
+    if (r.status === 404) {
+      check('leaderboard API present (deploy the v0.8.0 Worker)', false, 'HTTP 404 — the deployed Worker is older than the game');
+    } else {
+      check('leaderboard: a genuine run is accepted and ranked by the server', r.status === 200 && r.body.accepted && r.body.after && r.body.after.rank >= 1, `HTTP ${r.status} ${r.body.error || ''}`);
+      const rank1 = r.body.after && r.body.after.rank;
+      r = await call('POST', '/v1/runs', { playerId: P, token: tok3, run: r1 });
+      check('leaderboard: the same run again is not counted twice', r.status === 200 && r.body.duplicate === true);
+      r = await call('POST', '/v1/runs', { playerId: P, token: tok3, run: r2 });
+      check('leaderboard: a shorter run never lowers the record', r.status === 200 && r.body.accepted && !r.body.improvedDistance && r.body.after.distance === r1.distance);
+      r = await call('POST', '/v1/runs', { playerId: P, token: tok3, run: { ...lbRun(30, { offsetMs: 7200 * 1000 }), score: 999999 } });
+      check('leaderboard: an impossible score is refused (422)', r.status === 422);
+      r = await call('POST', '/v1/runs', { playerId: P, token: 'x'.repeat(43), run: lbRun(30, { offsetMs: 9000 * 1000 }) });
+      check('leaderboard: a run without a valid sign-in is refused (403)', r.status === 403);
+      r = await call('POST', '/v1/leaderboard/me', { playerId: P, token: tok3 });
+      check('leaderboard: my position', r.status === 200 && r.body.me && r.body.me.name === A && r.body.me.rank === rank1, r.body.me ? `#${r.body.me.rank} of ${r.body.total}` : `HTTP ${r.status}`);
+      r = await call('GET', '/v1/leaderboard?limit=' + (90 + Math.floor(Math.random() * 9)));
+      const keys = (r.body.rows || []).every((x) => Object.keys(x).sort().join() === 'car,distance,name,rank,runs,score');
+      check('leaderboard: public list loads with names and numbers only (no ids, tokens or PINs)', r.status === 200 && Array.isArray(r.body.rows) && keys
+        && !JSON.stringify(r.body).includes(P) && !JSON.stringify(r.body).includes(tok3), `${(r.body.rows || []).length} rows, ${r.body.total} drivers`);
+    }
+
+    // ---- 7. clean up the first driver
     r = await call('POST', '/v1/account/delete', { playerId: P, token: tok, pin: '3141' });
     check('delete account (sign-in + PIN): removed', r.status === 200);
     r = await call('GET', '/v1/handles/' + encodeURIComponent(A));
     check('…the name is free again', r.status === 200 && r.body.available === true);
+    r = await call('GET', '/v1/leaderboard?limit=' + (80 + Math.floor(Math.random() * 9)));
+    check('…and the test driver is gone from the public leaderboard', r.status === 200 && !(r.body.rows || []).some((x) => x.name === A));
   } catch (e) {
     check('no network or server errors', false, e && e.message ? e.message : String(e));
   }

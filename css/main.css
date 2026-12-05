@@ -1631,3 +1631,47 @@ html.dev .dev-only:not(.snd-tests) { display: block !important; }
 .save-card .save-online { color: var(--ice, #6fe3ff); }
 .pl-delete { color: #ff9a9a; }
 #over-save[data-state="online"] { color: var(--ice, #6fe3ff); }
+
+/* ---------- World ranking (v0.8.0) ---------- */
+#scr-board { justify-content: flex-start; overflow-y: auto; touch-action: pan-y; gap: 8px; background: rgba(0, 0, 0, 0.92); z-index: 5; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 28px); }
+#scr-board.on { pointer-events: auto; }
+.board-open #scr-start, .board-open #hud-hint { opacity: 0 !important; visibility: hidden !important; }
+#scr-board .scr-head { position: relative; }
+.lb-refresh { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.lb-sub { margin: -2px 0 2px; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(184, 188, 194, 0.65); }
+.lb-me { width: min(360px, 92vw); display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border-left: 2px solid var(--ice); background: linear-gradient(90deg, rgba(111, 227, 255, 0.10), rgba(111, 227, 255, 0)); }
+.lb-me[hidden] { display: none; }
+.lb-me-text { margin: 0; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(220, 232, 242, 0.92); text-align: left; }
+.lb-me-text b { font-family: var(--display); font-style: italic; font-weight: 800; font-size: 18px; letter-spacing: 0.02em; color: var(--ice); margin-right: 6px; }
+.lb-me .btn { min-width: 0; padding: 8px 12px; flex: none; }
+.lb-me .btn[hidden] { display: none; }
+.lb-state { margin: 4px 0; min-height: 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(184, 188, 194, 0.75); }
+.lb-state:empty { display: none; }
+.lb-state[data-state='error'], .lb-state[data-state='offline'] { color: rgba(255, 190, 150, 0.9); }
+.lb-list { list-style: none; margin: 0; padding: 0; width: min(360px, 92vw); }
+.lb-list[hidden] { display: none; }
+.lb-around { margin-top: 10px; padding-top: 10px; border-top: 1px dashed rgba(111, 227, 255, 0.25); }
+.lb-row { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: 8px; padding: 10px 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); text-align: left; }
+.lb-rank { font-family: var(--display); font-style: italic; font-weight: 800; font-size: 17px; color: rgba(184, 188, 194, 0.8); text-align: right; padding-right: 4px; }
+.lb-name { min-width: 0; font-size: 14px; font-weight: 600; color: var(--white); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-name small, .lb-dist small { display: block; font-size: 9px; font-weight: 500; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(184, 188, 194, 0.6); margin-top: 2px; }
+.lb-dist { text-align: right; font-family: var(--display); font-style: italic; font-weight: 800; font-size: 18px; color: var(--white); white-space: nowrap; }
+.lb-dist i { font-style: italic; font-size: 10px; letter-spacing: 0.1em; color: rgba(184, 188, 194, 0.75); }
+.lb-row.podium .lb-rank { color: var(--ice); }
+.lb-row:first-child .lb-dist { color: var(--ice); }
+.lb-row.me { background: linear-gradient(90deg, rgba(111, 227, 255, 0.16), rgba(111, 227, 255, 0.02)); box-shadow: inset 2px 0 0 var(--ice); }
+.lb-row.me .lb-name, .lb-row.me .lb-rank { color: var(--ice); }
+.lb-row.pulse { animation: lb-pulse 1.2s ease-out 1; }
+@keyframes lb-pulse { 0% { background-color: rgba(111, 227, 255, 0.45); } 100% { background-color: transparent; } }
+
+/* Game over: distance + personal best, then the world-ranking line */
+.over-rank { margin: 2px 0 0; text-align: center; }
+.over-rank[hidden] { display: none; }
+.or-dist { margin: 0; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: rgba(184, 188, 194, 0.85); }
+.or-dist b { color: var(--white); font-weight: 700; }
+.or-dist em { font-style: normal; color: var(--lime, #b6ff3b); font-weight: 700; }
+.or-global { margin: 4px 0 0; min-height: 13px; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(184, 188, 194, 0.75); }
+.or-global[data-tone='good'] { color: var(--ice); }
+.or-global[data-tone='record'] { color: var(--lime, #b6ff3b); font-weight: 700; letter-spacing: 0.26em; }
+.or-global[data-tone='muted'] { color: rgba(184, 188, 194, 0.55); }

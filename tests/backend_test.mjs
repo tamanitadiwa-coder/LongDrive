@@ -17,9 +17,11 @@ const check = (name, ok, detail = '') => { ok ? pass++ : fail++; console.log(`${
 }
 {
   const { readFileSync } = await import('node:fs');
-  const mig = readFileSync(new URL('../backend/handles/migrations/0001_init.sql', import.meta.url), 'utf8');
+  const { readdirSync } = await import('node:fs');
+  const dir = new URL('../backend/handles/migrations/', import.meta.url);
+  const mig = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort().map((f) => readFileSync(new URL(f, dir), 'utf8')).join('\n');
   const { SCHEMA_SQL } = await import('../backend/handles/src/schema.js');
-  check('src/schema.js embeds migrations/0001_init.sql exactly', SCHEMA_SQL === mig, 'run: tools/sync-schema.sh');
+  check('src/schema.js embeds every migration (0001, 0002) exactly', SCHEMA_SQL === mig, 'run: tools/sync-schema.sh');
 }
 // ---- rules
 const ok = (h) => validateHandle(h).ok;
@@ -196,7 +198,7 @@ check('health: ready when the secret is set', (await call('GET', '/v1/health')).
     let x = await go('/v1/handles', { handle: 'First_Driver', playerId: 'fresh-0000-0000-0000-000000000001', pin: '4827' });
     check('tables missing: the FIRST claim still works — the Worker creates the tables from the migration and retries (201, not 500)', x.status === 201 && x.body.token, `HTTP ${x.status}`);
     const tabs = bare.DB.raw.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name).join(',');
-    check('…exactly the migration’s tables and index were created', tabs === 'handles,saves,tokens,tokens_player', tabs);
+    check('…exactly the migrations’ tables and indexes were created', tabs === 'handles,leaderboard,leaderboard_rank,run_submissions,run_submissions_recv,run_submissions_time,saves,tokens,tokens_player', tabs);
     x = await go('/v1/handles', { handle: 'first.driver', playerId: 'fresh-0000-0000-0000-000000000002', pin: '5038' });
     check('…and uniqueness holds on the self-created tables', x.status === 409 && x.body.error === 'taken');
     check('the repair is logged, and no log line contains a PIN', logs.some((l) => /tables missing/.test(l)) && !logs.some((l) => /4827|5038/.test(l)), logs.join(' | ').slice(0, 200));

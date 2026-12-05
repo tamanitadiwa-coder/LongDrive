@@ -124,7 +124,7 @@ async def main():
         ctx = await b.new_context(**V); await ctx.add_init_script(INIT); await ctx.add_init_script(FAKE)
         page = await ctx.new_page(); ev = page.evaluate
         await page.goto(BASE + '?debug=1&seed=5'); await page.wait_for_timeout(2000)
-        names = await ev("[...document.querySelectorAll('#scr-start .menu .btn')].map(b => b.textContent)")
+        names = await ev("[...document.querySelectorAll('#scr-start .menu .btn')].filter(b => !b.hidden && b.offsetParent !== null).map(b => b.textContent)")
         check('main menu: PLAY · GARAGE · RECORDS · SETTINGS', names == ['Play', 'Garage', 'Records', 'Settings'], str(names))
         await ev("LongDrive.storage.recordRun(3456, { runId: 'rec-1', distance: 4321, nearMisses: 6, bestCombo: 4 })")
         await page.click('#menu-records'); await page.wait_for_timeout(300)

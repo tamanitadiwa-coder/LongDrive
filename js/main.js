@@ -19,6 +19,7 @@ import { createHud } from './ui/hud.js';
 import { createGarage } from './ui/garage.js';
 import { createIdentity } from './core/identity.js';
 import { createCloud } from './core/cloud.js';
+import { createLeaderboard } from './core/leaderboard.js';
 import { createWelcome } from './ui/welcome.js';
 import { homeScreenSteps, createInstallHelp } from './ui/install.js';
 import { createHaptics } from './core/haptics.js';
@@ -44,6 +45,8 @@ const identity = createIdentity({ storage, cfg: ONLINE });
 // data after ~7 days away; this is what brings it back). Off until the
 // registry is deployed (CONFIG.online.handleApi).
 const cloud = createCloud({ storage, identity, cfg: ONLINE });
+// World ranking: finished runs are queued on the phone and sent when possible.
+const board = createLeaderboard({ storage, identity, cfg: ONLINE });
 // keep the Settings line and the game-over line honest about where progress is
 cloud.onChange(() => {
   if (typeof refreshPlayer === 'function') refreshPlayer();
@@ -116,6 +119,9 @@ const hud = createHud(document.getElementById('ui'), {
   onMenuPause: () => askLeave(),
   onInstall: () => { if (state.is(STATES.READY) || state.is(STATES.PAUSED)) install.open(); },
   getRecords: () => recordRows(),
+  onBoard: (on) => openBoard(on),
+  onBoardRefresh: () => loadBoard(true),
+  onBoardFind: () => { if (!hud.showMyRow()) { const a = document.getElementById('lb-around'); if (a && !a.hidden) a.scrollIntoView({ block: 'center', behavior: 'smooth' }); } },
   onChangeName: () => { hud.openSound(false); reopenSettings = true; welcome.open('change'); },
   onIdentity: (m) => { hud.openSound(false); reopenSettings = true; welcome.open(m); },
   onExport: () => exportProgress(),
@@ -138,7 +144,7 @@ const welcome = createWelcome(document.getElementById('ui'), {
     if (done && mode === 'pin') { hud.toast('PIN changed'); }
     else if (done && mode === 'delete') { hud.toast('Online account deleted · progress kept on this phone'); }
     else if (done) hud.toast(identity.player.status === 'verified' ? `Driver · ${identity.player.handle}` : `Driver · ${identity.player.handle} · saved on this device`);
-    if (done && identity.player.status === 'verified') cloud.now();
+    if (done && identity.player.status === 'verified') { cloud.now(); board.flush(); }
     if (!done && mode === 'reserve') markReserveAsked();
     // kept on this phone because the registry couldn't be reached: don't ask
     // again straight away — syncName() asks once the connection is back
@@ -174,6 +180,7 @@ function saveLineState() {
 }
 function refreshPlayer() {
   hud.setPlayer(identity.player.handle, playerStatusText());
+  hud.setBoardButton(identity.online);
   const p = identity.player, on = identity.online;
   hud.setSaveOnline(on && p.status === 'verified' && !!p.token);
   hud.setPlayerActions({
@@ -544,6 +551,11 @@ function handleAction(a) {
   }
   // Controller on menus: move / press the highlight, ○/B goes back.
   if (NAV[a.type]) { hud.padNav(NAV[a.type]); return; }
+  if (hud.boardOpen) {
+    if (a.type === INTENT.CONFIRM && (a.source === 'pad' || a.source === 'key') && hud.padActivate()) return;
+    if (a.type === INTENT.BACK || a.type === INTENT.PAUSE || (a.type === INTENT.CONFIRM && a.source !== 'tap')) openBoard(false);
+    return;
+  }
   if (hud.recordsOpen) {
     // Records: ○/B, Esc or ✕ on nothing highlighted go back.
     if (a.type === INTENT.CONFIRM && (a.source === 'pad' || a.source === 'key') && hud.padActivate()) return;
@@ -614,16 +626,99 @@ state.onChange((next, prev) => {
   if (next === STATES.PAUSED || next === STATES.GAME_OVER) input.lanes.clear();
 });
 
+// ---------- World ranking ----------
+const km = (m) => (m / 1000).toFixed(2) + ' KM';
+/** Game over: this run's distance against the personal best, then the server's answer — never an invented rank. */
+function showOverRank(result, prevBestDist, res) {
+  const d = result.distance || 0;
+  const newBest = d > prevBestDist;
+  const dist = `DISTANCE <b>${km(d)}</b> · ` + (newBest
+    ? `<em>NEW PERSONAL BEST</em>${prevBestDist > 0 ? ` · WAS ${km(prevBestDist)}` : ''}`
+    : `PERSONAL BEST ${km(prevBestDist)}`);
+  let global = '', tone = 'muted';
+  if (!res || res.state === 'off') global = '';
+  else if (res.state === 'sending') global = 'WORLD RANKING…';
+  else if (res.state === 'local') global = 'RESERVE YOUR NAME TO JOIN THE WORLD RANKING';
+  else if (res.state === 'pending') global = 'RESULT SAVED ON THIS PHONE · WORLD RANKING PENDING';
+  else if (res.state === 'rejected') global = 'NOT RANKED' + (res.body && res.body.message ? ' · ' + res.body.message.toUpperCase() : '');
+  else if (res.body && res.body.after) {
+    const b = res.body, rank = b.after.rank;
+    const up = b.before && b.before.rank > rank ? ` · UP ${b.before.rank - rank}` : '';
+    if (b.worldRecord) { global = `NEW WORLD RECORD · GLOBAL RANK #${rank}`; tone = 'record'; }
+    else if (b.top100) { global = `NEW GLOBAL TOP 100 · GLOBAL RANK #${rank}${up}`; tone = 'good'; }
+    else if (b.improvedDistance) { global = `NEW PERSONAL BEST · GLOBAL RANK #${rank}${up}`; tone = 'good'; }
+    else { global = `GLOBAL RANK #${rank} · NO PERSONAL RECORD IMPROVEMENT`; tone = ''; }
+  }
+  hud.setOverRank({ dist, global, tone });
+}
+// a queued run that reaches the server later (back online) updates the game-over line if it is still showing
+board.onChange((ev) => {
+  if (ev.type !== 'result') return;
+  if (state.is(STATES.GAME_OVER) && lastResult && lastResult.runId === ev.runId) {
+    showOverRank(lastResult, lastResult.prevBestDist ?? 0, ev.result);
+  } else if (state.is(STATES.READY) && ev.result && ev.result.state === 'ranked' && ev.result.body.after && !ev.queued) {
+    hud.toast(`World ranking · #${ev.result.body.after.rank}`);
+  }
+  if (hud.boardOpen) loadBoard(false);
+});
+let boardLoading = false;
+async function loadBoard(force) {
+  if (boardLoading) return;
+  boardLoading = true;
+  const carName = (id) => (GARAGE.cars.find((c) => c.id === id) || { name: id || '—' }).name;
+  const p = identity.player;
+  const signed = board.signedIn;
+  const base = { carName, meName: signed ? p.handle : '' };
+  if (force || !document.querySelector('#lb-list li')) hud.renderBoard({ ...base, state: 'loading', message: 'Loading the world ranking…' });
+  try {
+    if (force) await board.flush();
+    const top = await board.top(force);
+    let mine = null;
+    if (signed && !top.offline) { try { mine = await board.mine(); } catch (_) { mine = null; } }
+    const m = { ...base, rows: top.rows, total: top.total, state: 'ok', message: '' };
+    if (top.offline) {
+      m.state = 'offline';
+      m.message = `Offline · ranking as of ${new Date(top.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    } else if (!top.rows.length) {
+      m.state = 'empty'; m.message = 'No ranked runs yet — finish a run to set the first record.';
+    }
+    if (!identity.online) m.meText = '';
+    else if (!signed) m.meText = 'Reserve your name to appear in the ranking';
+    else if (mine && mine.me) {
+      m.meText = `<b>#${mine.me.rank}</b>You · ${km(mine.me.distance)}`;
+      m.canFind = true;
+      if (mine.me.rank > 100) m.around = mine.around;
+    } else if (top.offline) m.meText = board.queued ? 'Your latest results are waiting to be sent' : '';
+    else m.meText = board.queued ? 'Your result is waiting to be sent' : 'Not ranked yet — finish a run';
+    hud.renderBoard(m);
+  } catch (e) {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    hud.renderBoard({ ...base, state: offline ? 'offline' : 'error', message: offline ? 'You’re offline — the world ranking needs a connection.' : 'Couldn’t load the ranking — try Refresh.', rows: [] });
+  } finally { boardLoading = false; }
+}
+function openBoard(on) {
+  hud.openBoard(on);
+  if (on) loadBoard(false);
+}
+
 function onGameOver(result) {
   const prevBest = storage.data.best;
+  const prevBestDist = storage.data.records.bestDistance;
   const prevCap = storage.data.career.ghostCapacity;
   const rec = storage.recordRun(result.score, result); // once per run id (adds this run's distance)
   const cap = syncCapacity();
   const unlocked = !rec.duplicate && cap > prevCap;
   const newCars = storage.unlockByDistance().map((id) => carById(id).name);
   const newPaints = storage.lastNewPaints.map((id) => GARAGE.paints[id].name);
-  lastResult = { ...result, isNew: rec.isBest, duplicate: rec.duplicate, capacity: cap, unlocked, newCars, newPaints };
+  lastResult = { ...result, prevBestDist, isNew: rec.isBest, duplicate: rec.duplicate, capacity: cap, unlocked, newCars, newPaints };
   cloud.schedule(true); // keep the online copy current after every run
+  showOverRank(result, prevBestDist, rec.duplicate ? null : { state: identity.online ? 'sending' : 'off' });
+  if (!rec.duplicate && identity.online) {
+    const runId = result.runId;
+    board.submit(result, { car: storage.data.garage.selected, careerRuns: storage.data.stats.runs })
+      .then((res) => { if (lastResult && lastResult.runId === runId) showOverRank(result, prevBestDist, res); })
+      .catch(() => { if (lastResult && lastResult.runId === runId) showOverRank(result, prevBestDist, { state: 'pending' }); });
+  }
   hud.gameOver(result, Math.max(prevBest, storage.data.best), rec.isBest, { unlocked, capacity: cap, line: careerLine(cap), newCars, newPaints });
   haptics.fire('over');
   if (newCars.length || newPaints.length) setTimeout(() => haptics.fire('unlock'), 700);
@@ -691,7 +786,7 @@ const debug = isDebugEnabled()
   : null;
 
 if (debug) {
-  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, identity, welcome, install, haptics, cloud, get game() { return game; }, get lastResult() { return lastResult; } };
+  window.LongDrive = { CONFIG, GARAGE, state, input, storage, renderer, loop, debug, hud, pad, audio, garage, applyCar, identity, welcome, install, haptics, cloud, board, get game() { return game; }, get lastResult() { return lastResult; } };
 }
 
 // ---------- Lifecycle ----------
@@ -834,6 +929,7 @@ async function boot() {
     cloud.pull().then(async (r) => {
       if (r.changed) { refreshPlayer(); hud.setHaptics(storage.data.settings.haptics !== false, haptics.support()); if (state.is(STATES.READY)) await applyCar(); }
       if (r.result === 'auth') { refreshPlayer(); hud.toast('Sign in again with your name + PIN (Settings)'); }
+      board.flush(); // runs finished offline (or before the name was reserved) go to the world ranking
     });
   } catch (err) {
     const show = window.__LONGDRIVE_SHOW__;

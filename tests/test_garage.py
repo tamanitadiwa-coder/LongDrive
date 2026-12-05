@@ -50,7 +50,7 @@ async def main():
         check('existing player: the original v1 save kept untouched', await ev("localStorage.getItem('longdrive.save.v1')") == json.dumps(V1, separators=(',', ':')) or json.loads(await ev("localStorage.getItem('longdrive.save.v1')")) == V1)
 
         # ---------- main menu ----------
-        names = await ev("[...document.querySelectorAll('#scr-start .menu button')].map(b => b.textContent)")
+        names = await ev("[...document.querySelectorAll('#scr-start .menu button')].filter(b => !b.hidden && b.offsetParent !== null).map(b => b.textContent)")
         check('main menu: Play / Garage / Records / Settings', names == ['Play', 'Garage', 'Records', 'Settings'], str(names))
         check('no garage art is loaded before the Garage is opened', reqs == [], str(reqs))
         await page.click('#menu-settings'); await page.wait_for_timeout(250)

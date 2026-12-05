@@ -92,42 +92,77 @@ function validatePin(raw) {
 __name(validatePin, "validatePin");
 
 // src/schema.js
-var SCHEMA_SQL = `-- LongDrive online registry (Cloudflare D1 / SQLite): driver names, PINs and
--- cloud copies of progress.
--- Uniqueness is enforced HERE, by the database, not by the game:
--- two players claiming the same name at the same moment cannot both succeed.
+var SCHEMA_SQL = "-- LongDrive online registry (Cloudflare D1 / SQLite): driver names, PINs and\n-- cloud copies of progress.\n-- Uniqueness is enforced HERE, by the database, not by the game:\n-- two players claiming the same name at the same moment cannot both succeed.\n\nCREATE TABLE IF NOT EXISTS handles (\n  norm         TEXT NOT NULL UNIQUE,       -- lower-case, separators removed (see js/core/handle-rules.js)\n  display      TEXT NOT NULL,              -- as the player typed it, e.g. Night_Rider\n  player_id    TEXT NOT NULL UNIQUE,       -- random id created on the player's first device\n  pin_salt     TEXT NOT NULL,              -- random, per player\n  pin_hash     TEXT NOT NULL,              -- SHA-256(salt + ':' + PIN); the PIN itself is never stored\n  pin_fails    INTEGER NOT NULL DEFAULT 0, -- wrong PINs in a row (reset by a right one)\n  locked_until INTEGER NOT NULL DEFAULT 0, -- no PIN tries accepted before this time (ms)\n  created_at   INTEGER NOT NULL,\n  updated_at   INTEGER NOT NULL\n);\n\n-- One row per device signed in as the player. The device keeps the token;\n-- only its hash is stored. Lets a phone sync without typing the PIN again.\nCREATE TABLE IF NOT EXISTS tokens (\n  token_hash   TEXT NOT NULL UNIQUE,\n  player_id    TEXT NOT NULL,\n  created_at   INTEGER NOT NULL,\n  used_at      INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS tokens_player ON tokens (player_id);\n\n-- The latest copy of each player's progress (the game's own save file).\nCREATE TABLE IF NOT EXISTS saves (\n  player_id    TEXT NOT NULL UNIQUE,\n  bundle       TEXT NOT NULL,              -- JSON, at most 64 KB\n  progress     REAL NOT NULL,              -- \"how far along\" \u2014 a copy with less progress never replaces one with more\n  rev          INTEGER NOT NULL,\n  updated_at   INTEGER NOT NULL\n);\n\n-- LongDrive global leaderboard (v0.8.0). Additive: no existing table changes.\n\n-- One row per ranked driver: their best single runs. Ranked by best_distance,\n-- then best_score, then whoever got there first (best_at). The driver's name\n-- is NOT copied here: it is read from `handles`, so renames show at once and\n-- a deleted account disappears from the ranking with its row.\nCREATE TABLE IF NOT EXISTS leaderboard (\n  player_id     TEXT NOT NULL UNIQUE,\n  best_distance INTEGER NOT NULL,          -- metres, longest single run\n  best_score    INTEGER NOT NULL,          -- highest single-run score (tie-breaker)\n  best_car      TEXT NOT NULL DEFAULT '',  -- car driven on the longest run\n  runs          INTEGER NOT NULL DEFAULT 0, -- completed runs\n  best_at       INTEGER NOT NULL,          -- server time the current best distance was set\n  updated_at    INTEGER NOT NULL\n);\nCREATE INDEX IF NOT EXISTS leaderboard_rank ON leaderboard (best_distance DESC, best_score DESC, best_at ASC);\n\n-- Every accepted run, so the same run can never count twice and two runs of\n-- one driver can never overlap in time. Only numbers \u2014 nothing personal.\nCREATE TABLE IF NOT EXISTS run_submissions (\n  player_id   TEXT NOT NULL,\n  run_id      TEXT NOT NULL,\n  started_at  INTEGER NOT NULL,            -- from the run id (the game's clock at the start)\n  ended_at    INTEGER NOT NULL,\n  distance    INTEGER NOT NULL,\n  score       INTEGER NOT NULL,\n  received_at INTEGER NOT NULL,\n  UNIQUE (player_id, run_id)\n);\nCREATE INDEX IF NOT EXISTS run_submissions_time ON run_submissions (player_id, ended_at);\nCREATE INDEX IF NOT EXISTS run_submissions_recv ON run_submissions (player_id, received_at);\n";
 
-CREATE TABLE IF NOT EXISTS handles (
-  norm         TEXT NOT NULL UNIQUE,       -- lower-case, separators removed (see js/core/handle-rules.js)
-  display      TEXT NOT NULL,              -- as the player typed it, e.g. Night_Rider
-  player_id    TEXT NOT NULL UNIQUE,       -- random id created on the player's first device
-  pin_salt     TEXT NOT NULL,              -- random, per player
-  pin_hash     TEXT NOT NULL,              -- SHA-256(salt + ':' + PIN); the PIN itself is never stored
-  pin_fails    INTEGER NOT NULL DEFAULT 0, -- wrong PINs in a row (reset by a right one)
-  locked_until INTEGER NOT NULL DEFAULT 0, -- no PIN tries accepted before this time (ms)
-  created_at   INTEGER NOT NULL,
-  updated_at   INTEGER NOT NULL
-);
-
--- One row per device signed in as the player. The device keeps the token;
--- only its hash is stored. Lets a phone sync without typing the PIN again.
-CREATE TABLE IF NOT EXISTS tokens (
-  token_hash   TEXT NOT NULL UNIQUE,
-  player_id    TEXT NOT NULL,
-  created_at   INTEGER NOT NULL,
-  used_at      INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS tokens_player ON tokens (player_id);
-
--- The latest copy of each player's progress (the game's own save file).
-CREATE TABLE IF NOT EXISTS saves (
-  player_id    TEXT NOT NULL UNIQUE,
-  bundle       TEXT NOT NULL,              -- JSON, at most 64 KB
-  progress     REAL NOT NULL,              -- "how far along" \u2014 a copy with less progress never replaces one with more
-  rev          INTEGER NOT NULL,
-  updated_at   INTEGER NOT NULL
-);
-`;
+// src/run-rules.js
+var RULES = Object.freeze({
+  startSpeed: 30,
+  // CONFIG.player.startSpeed (m/s)
+  maxSpeed: 58,
+  // CONFIG.player.maxSpeed
+  rampSec: 95,
+  // CONFIG.player.rampSec
+  pointsPerMetre: 1,
+  // CONFIG.scoring.pointsPerMetre
+  nearMissBase: 50,
+  // CONFIG.scoring.nearMissBase
+  maxCombo: 20,
+  // CONFIG.scoring.maxCombo
+  carIds: Object.freeze(["coupe", "veloce", "furia", "atlas", "kestrel"]),
+  // CONFIG GARAGE.cars ids
+  maxRunSec: 3 * 3600,
+  // longer than any plausible run
+  minNearMissGapSec: 0.2,
+  // traffic spawns ≥ 0.40 s apart, at most 2 side by side
+  maxAgeMs: 30 * 24 * 3600 * 1e3,
+  // offline runs can be sent up to 30 days later
+  maxClockAheadMs: 10 * 60 * 1e3,
+  // phone clock may run a little fast
+  distanceTolerance: 0.01,
+  // 1 % + 5 m (fixed 60 Hz steps, rounding)
+  distanceSlackM: 5
+});
+function distanceAt(T, R = RULES) {
+  const s = R.startSpeed, m = R.maxSpeed, r = R.rampSec;
+  return s * T + (m - s) * (T - r * (1 - Math.exp(-T / r)));
+}
+__name(distanceAt, "distanceAt");
+function runStartMs(runId) {
+  const m = /^([0-9a-z]{6,12})-[0-9a-z]{1,12}$/.exec(String(runId || ""));
+  return m ? parseInt(m[1], 36) : NaN;
+}
+__name(runStartMs, "runStartMs");
+var int = /* @__PURE__ */ __name((v) => Number.isInteger(v) && v >= 0, "int");
+function checkRun(run, now = Date.now(), R = RULES) {
+  const bad = /* @__PURE__ */ __name((code, message) => ({ ok: false, code, message }), "bad");
+  if (!run || typeof run !== "object") return bad("malformed", "Bad run.");
+  const { id, distance, score, timeSec, endedAt, nearMisses, bestCombo, car } = run;
+  const startedAt = runStartMs(id);
+  if (!Number.isFinite(startedAt)) return bad("malformed", "Bad run id.");
+  if (![distance, score, nearMisses, bestCombo].every(int)) return bad("malformed", "Bad numbers.");
+  if (typeof timeSec !== "number" || !Number.isFinite(timeSec) || timeSec <= 0 || timeSec > R.maxRunSec) return bad("time", "Impossible run time.");
+  if (!int(endedAt)) return bad("malformed", "Bad end time.");
+  if (typeof car !== "string" || !R.carIds.includes(car)) return bad("car", "Unknown car.");
+  if (endedAt > now + R.maxClockAheadMs || startedAt > now + R.maxClockAheadMs) return bad("clock", "Run is from the future.");
+  if (endedAt < now - R.maxAgeMs) return bad("old", "Run is too old to rank.");
+  if (endedAt + 2e3 < startedAt + timeSec * 1e3) return bad("time", "Run ended before its driving time was up.");
+  const expect = distanceAt(timeSec, R);
+  if (Math.abs(distance - expect) > expect * R.distanceTolerance + R.distanceSlackM) return bad("distance", "Distance doesn\u2019t match the run time.");
+  const N = nearMisses, C = bestCombo;
+  if (N > Math.ceil(timeSec / R.minNearMissGapSec)) return bad("near", "Too many near misses for the run time.");
+  if (N === 0 ? C !== 0 : C < 1 || C > Math.min(N, R.maxCombo)) return bad("combo", "Combo doesn\u2019t match the near misses.");
+  const bonus = score - distance * R.pointsPerMetre;
+  const b = R.nearMissBase;
+  let min = 0, max = 0;
+  for (let i = 1; i <= C; i++) min += b * (i + 1);
+  min += b * 2 * (N - C);
+  for (let i = 1; i <= N; i++) max += b * (Math.min(i, C) + 1);
+  const rem = (bonus % b + b) % b;
+  if (bonus < min - 1 || bonus > max + 1 || rem > 1 && rem < b - 1) return bad("score", "Score doesn\u2019t match the run.");
+  const careerRuns = Number.isInteger(run.careerRuns) && run.careerRuns >= 0 && run.careerRuns <= 1e6 ? run.careerRuns : 0;
+  return { ok: true, run: { id: String(id), startedAt, endedAt, timeSec, distance, score, nearMisses: N, bestCombo: C, car, careerRuns } };
+}
+__name(checkRun, "checkRun");
 
 // src/worker.js
 var PLAYER_ID = /^[A-Za-z0-9-]{16,64}$/;
@@ -219,11 +254,39 @@ async function who(env, playerId, token) {
   return env.DB.prepare("SELECT norm, display, player_id FROM handles WHERE player_id = ?").bind(playerId).first();
 }
 __name(who, "who");
+var RUNS_PER_MINUTE = 30;
+var BOARD_MAX_LIMIT = 100;
+var BOARD_MAX_OFFSET = 1e5;
+var BOARD_CACHE_MS = 2e4;
+var boardCache = /* @__PURE__ */ new Map();
+var ORDER = "l.best_distance DESC, l.best_score DESC, l.best_at ASC";
+var ROW = "h.display AS name, l.best_distance AS distance, l.best_score AS score, l.runs AS runs, l.best_car AS car";
+async function rankOf(env, e) {
+  const r = await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM leaderboard WHERE best_distance > ?1 OR (best_distance = ?1 AND (best_score > ?2 OR (best_score = ?2 AND best_at < ?3)))"
+  ).bind(e.best_distance, e.best_score, e.best_at).first();
+  return (r ? r.n : 0) + 1;
+}
+__name(rankOf, "rankOf");
+async function boardEntry(env, playerId) {
+  return env.DB.prepare("SELECT best_distance, best_score, best_car, runs, best_at FROM leaderboard WHERE player_id = ?").bind(playerId).first();
+}
+__name(boardEntry, "boardEntry");
+async function boardTotal(env) {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM leaderboard").first();
+  return r ? r.n : 0;
+}
+__name(boardTotal, "boardTotal");
+async function boardPage(env, offset, limit) {
+  const r = await env.DB.prepare(`SELECT ${ROW} FROM leaderboard l JOIN handles h ON h.player_id = l.player_id ORDER BY ${ORDER} LIMIT ? OFFSET ?`).bind(limit, offset).all();
+  return (r.results || []).map((x, i) => ({ rank: offset + i + 1, name: x.name, distance: x.distance, score: x.score, runs: x.runs, car: x.car }));
+}
+__name(boardPage, "boardPage");
 async function savedCopy(env, playerId) {
   return env.DB.prepare("SELECT bundle, progress, rev FROM saves WHERE player_id = ?").bind(playerId).first();
 }
 __name(savedCopy, "savedCopy");
-var TABLES = ["handles", "tokens", "saves"];
+var TABLES = ["handles", "tokens", "saves", "leaderboard", "run_submissions"];
 var isMissingSchema = /* @__PURE__ */ __name((e) => /no such table/i.test(String(e && (e.message || e))), "isMissingSchema");
 var schemaStatements = /* @__PURE__ */ __name(() => SCHEMA_SQL.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n").split(";").map((x) => x.trim()).filter(Boolean), "schemaStatements");
 async function ensureSchema(env) {
@@ -341,6 +404,7 @@ async function handle(req, env) {
           if (isUnique(e, "norm")) return json(req, env, 409, { error: "taken", message: "That name is taken \u2014 try another." });
           throw e;
         }
+        boardCache.clear();
         return json(req, env, 200, { handle: v.handle, norm: v.norm });
       }
       if (req.method === "POST" && path === "/v1/pin") {
@@ -391,6 +455,79 @@ async function handle(req, env) {
         const s = await savedCopy(env, me.player_id);
         return json(req, env, 200, { handle: me.display, norm: me.norm, bundle: s ? s.bundle : null, rev: s ? s.rev : 0 });
       }
+      if (req.method === "POST" && path === "/v1/runs") {
+        const b = await readBody(req);
+        const me = await who(env, b.playerId, b.token);
+        if (!me) return deny();
+        const c = checkRun(b.run, now);
+        if (!c.ok) return json(req, env, 422, { error: c.code, message: c.message });
+        const run = c.run, pid = me.player_id;
+        const before = await boardEntry(env, pid);
+        const standing = /* @__PURE__ */ __name(async (extra) => {
+          const after2 = await boardEntry(env, pid);
+          const total = await boardTotal(env);
+          return json(req, env, 200, { total, after: after2 && { distance: after2.best_distance, score: after2.best_score, runs: after2.runs, car: after2.best_car, rank: await rankOf(env, after2) }, ...extra });
+        }, "standing");
+        if (await env.DB.prepare("SELECT 1 FROM run_submissions WHERE player_id = ? AND run_id = ?").bind(pid, run.id).first()) {
+          return standing({ accepted: false, duplicate: true });
+        }
+        const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM run_submissions WHERE player_id = ? AND received_at > ?").bind(pid, now - 6e4).first();
+        if (recent && recent.n >= RUNS_PER_MINUTE) return json(req, env, 429, { error: "slow_down", retryAfterSec: 60, message: "Too many runs at once \u2014 try again in a minute." });
+        const clash = await env.DB.prepare("SELECT 1 FROM run_submissions WHERE player_id = ? AND started_at < ? AND ended_at > ? LIMIT 1").bind(pid, run.endedAt - 1e3, run.startedAt + 1e3).first();
+        if (clash) return json(req, env, 409, { error: "overlap", message: "This run overlaps another of your runs." });
+        const top = await env.DB.prepare("SELECT best_distance FROM leaderboard ORDER BY best_distance DESC LIMIT 1").first();
+        const rankBefore = before ? await rankOf(env, before) : null;
+        const ins = await env.DB.prepare("INSERT OR IGNORE INTO run_submissions (player_id, run_id, started_at, ended_at, distance, score, received_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(pid, run.id, run.startedAt, run.endedAt, run.distance, run.score, now).run();
+        if (!ins.meta || !ins.meta.changes) return standing({ accepted: false, duplicate: true });
+        await env.DB.prepare(
+          "INSERT INTO leaderboard (player_id, best_distance, best_score, best_car, runs, best_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(player_id) DO UPDATE SET best_car = CASE WHEN excluded.best_distance > leaderboard.best_distance THEN excluded.best_car ELSE leaderboard.best_car END, best_at = CASE WHEN excluded.best_distance > leaderboard.best_distance THEN excluded.best_at ELSE leaderboard.best_at END, best_distance = MAX(leaderboard.best_distance, excluded.best_distance), best_score = MAX(leaderboard.best_score, excluded.best_score), runs = MAX(leaderboard.runs + 1, excluded.runs), updated_at = excluded.updated_at"
+        ).bind(pid, run.distance, run.score, run.car, Math.max(1, run.careerRuns), now, now).run();
+        const after = await boardEntry(env, pid);
+        const rankAfter = await rankOf(env, after);
+        const improvedDistance = !before || after.best_distance > before.best_distance;
+        boardCache.clear();
+        return json(req, env, 200, {
+          accepted: true,
+          duplicate: false,
+          run: { distance: run.distance, score: run.score },
+          before: before && { distance: before.best_distance, score: before.best_score, rank: rankBefore },
+          after: { distance: after.best_distance, score: after.best_score, runs: after.runs, car: after.best_car, rank: rankAfter },
+          improvedDistance,
+          improvedScore: !before || after.best_score > before.best_score,
+          top100: rankAfter <= 100 && (rankBefore == null || rankBefore > 100),
+          worldRecord: improvedDistance && rankAfter === 1 && run.distance > (top ? top.best_distance : 0),
+          total: await boardTotal(env)
+        });
+      }
+      if (req.method === "GET" && path === "/v1/leaderboard") {
+        const offset = Math.min(BOARD_MAX_OFFSET, Math.max(0, parseInt(url.searchParams.get("offset"), 10) || 0));
+        const limit = Math.min(BOARD_MAX_LIMIT, Math.max(1, parseInt(url.searchParams.get("limit"), 10) || BOARD_MAX_LIMIT));
+        const key = `${offset}:${limit}`;
+        let hit = boardCache.get(key);
+        if (!hit || now - hit.at > BOARD_CACHE_MS) {
+          hit = { at: now, body: { total: await boardTotal(env), offset, rows: await boardPage(env, offset, limit), at: now } };
+          boardCache.set(key, hit);
+          if (boardCache.size > 50) boardCache.delete(boardCache.keys().next().value);
+        }
+        const r = json(req, env, 200, hit.body);
+        r.headers.set("Cache-Control", "public, max-age=20");
+        return r;
+      }
+      if (req.method === "POST" && path === "/v1/leaderboard/me") {
+        const b = await readBody(req);
+        const me = await who(env, b.playerId, b.token);
+        if (!me) return deny();
+        const e = await boardEntry(env, me.player_id);
+        const total = await boardTotal(env);
+        if (!e) return json(req, env, 200, { total, me: null, around: [] });
+        const rank = await rankOf(env, e);
+        const start = Math.max(0, rank - 4);
+        return json(req, env, 200, {
+          total,
+          me: { rank, name: me.display, distance: e.best_distance, score: e.best_score, runs: e.runs, car: e.best_car },
+          around: await boardPage(env, start, 7)
+        });
+      }
       if (req.method === "POST" && path === "/v1/account/delete") {
         const b = await readBody(req);
         const me = await who(env, b.playerId, b.token);
@@ -401,8 +538,11 @@ async function handle(req, env) {
         await env.DB.batch([
           env.DB.prepare("DELETE FROM saves WHERE player_id = ?").bind(me.player_id),
           env.DB.prepare("DELETE FROM tokens WHERE player_id = ?").bind(me.player_id),
+          env.DB.prepare("DELETE FROM leaderboard WHERE player_id = ?").bind(me.player_id),
+          env.DB.prepare("DELETE FROM run_submissions WHERE player_id = ?").bind(me.player_id),
           env.DB.prepare("DELETE FROM handles WHERE player_id = ?").bind(me.player_id)
         ]);
+        boardCache.clear();
         return json(req, env, 200, { ok: true });
       }
       return json(req, env, 404, { error: "not_found" });

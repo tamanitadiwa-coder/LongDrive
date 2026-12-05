@@ -8,7 +8,7 @@
 // Phones only fetch new files when this file's contents change.
 // New files must also be added to CORE_FILES.
 
-const CACHE_VERSION = 'longdrive-v0.7.2';
+const CACHE_VERSION = 'longdrive-v0.8.0';
 // Songs live in their own cache so a game release doesn't re-download ~10 MB
 // of music. Bump MUSIC_CACHE only when a song file changes.
 const MUSIC_CACHE = 'longdrive-music-m1';
@@ -32,6 +32,7 @@ const CORE_FILES = [
   './js/core/handle-rules.js',
   './js/core/identity.js',
   './js/core/cloud.js',
+  './js/core/leaderboard.js',
   './js/core/haptics.js',
   './js/ui/touch-fx.js',
   './js/game/rng.js',

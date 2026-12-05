@@ -61,7 +61,8 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
     if (!signedIn()) return 'off';
     if (!online()) { dirty = true; set('offline'); return 'later'; }
     if (inFlight) { dirty = true; return inFlight; }
-    inFlight = (async () => {
+    const job = (async () => {
+      await null; // never finish synchronously (inFlight must be set first)
       dirty = false;
       set('syncing');
       try {
@@ -83,9 +84,10 @@ export function createCloud({ storage, identity, cfg, fetchImpl }) {
         dirty = true; set('error', { lastError: 'http ' + r.status }); return 'later';
       } catch (e) {
         dirty = true; set('error', { lastError: String(e && e.message || e) }); return 'later';
-      } finally { inFlight = null; notify(); } // listeners see the finished upload (pending false)
+      } finally { if (inFlight === job) inFlight = null; notify(); } // listeners see the finished upload (pending false)
     })();
-    return inFlight;
+    inFlight = job;
+    return job;
   }
 
   /** Fetch the cloud copy and merge it in. → { result, changed } */

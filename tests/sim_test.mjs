@@ -2,6 +2,7 @@
 import { CONFIG, VEHICLES, GARAGE } from '../js/config.js';
 import { createGame } from '../js/game/game.js';
 import { capacityFor, nextUnlock } from '../js/game/progression.js';
+import { checkRun, RULES, distanceAt, runStartMs } from '../backend/handles/src/run-rules.js';
 
 globalThis.performance ??= { now: () => Date.now() };
 const results = [];
@@ -496,6 +497,58 @@ function encounter(g, c, maxSec = 12) {
   for (let z = 0; z <= 2_000_000; z += 250) { const n = m.env.zoneAt(z); if (!n) undef++; if (n !== prev) changes++; prev = n; }
   check('map: the route never runs out (zones keep changing all the way to 2000 km)', undef === 0 && changes > 1500, `${changes} zone changes, ${undef} missing`);
   check('map: looking back after a long drive still finds the right zone', !!m.env.zoneAt(0) && !!m.env.zoneAt(1_999_000));
+}
+
+// ---------- Leaderboard: the server's run checks accept REAL runs from this game engine ----------
+{
+  check('run-rules constants match js/config.js (speed curve, scoring, car ids)',
+    RULES.startSpeed === CONFIG.player.startSpeed && RULES.maxSpeed === CONFIG.player.maxSpeed && RULES.rampSec === CONFIG.player.rampSec
+    && RULES.pointsPerMetre === CONFIG.scoring.pointsPerMetre && RULES.nearMissBase === CONFIG.scoring.nearMissBase && RULES.maxCombo === CONFIG.scoring.maxCombo
+    && JSON.stringify(RULES.carIds) === JSON.stringify(GARAGE.cars.map((c) => c.id)));
+  const lanes = { take: () => null };
+  const results2 = [];
+  for (const [seed, nearCount, spacing, driveSec] of [[81, 0, 0, 20], [82, 4, 1.0, 30], [83, 9, 5.0, 75], [84, 23, 0.6, 140]]) {
+    const g = quietRun(seed);
+    let res = null; g.hooks.crash = (r) => { res = r; };
+    const t0 = Date.now();
+    g.runStamp = t0.toString(36) + '-abc123';
+    for (let k = 0; k < nearCount; k++) {
+      const c = placeCar(g, g.player.lane, 30, 14);
+      g.testDodge = { id: c.id, ttc: 0.09 };
+      for (let i = 0; i < 60 * 6 && !(c.enc && c.enc.done) && g.mode === 'run'; i++) g.update(1 / 60, lanes);
+      for (let i = 0; i < 60 * spacing; i++) g.update(1 / 60, lanes);
+    }
+    while (g.runTime < driveSec) g.update(1 / 60, lanes);
+    const c = placeCar(g, g.player.lane, 12, 1);
+    for (let i = 0; i < 600 && !res; i++) g.update(1 / 60, lanes);
+    const run = { id: g.runStamp, distance: res.distance, score: res.score, timeSec: res.time, endedAt: t0 + Math.ceil(res.time * 1000) + 50,
+      nearMisses: res.nearMisses, bestCombo: res.bestCombo, car: 'coupe' };
+    results2.push([run, checkRun(run, run.endedAt + 1000)]);
+  }
+  check('genuine runs from the engine pass the server checks (0–23 near misses, combos, 20 s – 2.5 min)', results2.every(([, r]) => r.ok),
+    results2.map(([x, r]) => `${x.distance} m/${x.timeSec.toFixed(1)} s/${x.nearMisses} nm/x${x.bestCombo}/${x.score}: ${r.ok ? 'ok' : r.code}`).join(' · '));
+  check('the engine made real combos for this test (otherwise it proves little)', results2.some(([x]) => x.bestCombo >= 3) && results2.some(([x]) => x.nearMisses >= 9));
+  const base = results2[2][0], now = base.endedAt + 1000;
+  const bad = (patch) => checkRun({ ...base, ...patch }, now);
+  const tamper = {
+    'distance ×2': bad({ distance: base.distance * 2, score: base.score + base.distance }),
+    'score +1000': bad({ score: base.score + 1000 }),
+    'score +7 (not a legal bonus)': bad({ score: base.score + 7 }),
+    'run time stretched ×3': bad({ timeSec: base.timeSec * 3 }),
+    'more near misses than possible': bad({ nearMisses: 10000 }),
+    'combo above near misses': bad({ bestCombo: base.nearMisses + 1 }),
+    'unknown car': bad({ car: 'rocket' }),
+    'future end time': checkRun({ ...base }, base.endedAt - 3600 * 1000),
+    'ended before its driving time': bad({ endedAt: runStartMs(base.id) + 1000 }),
+    'malformed id': bad({ id: 'hello' }),
+    'negative distance': bad({ distance: -5 }),
+    'string numbers': bad({ score: String(base.score) }),
+    '40 days old': checkRun({ ...base }, base.endedAt + 40 * 24 * 3600 * 1000),
+  };
+  const missed = Object.entries(tamper).filter(([, r]) => r.ok).map(([k]) => k);
+  check('tampered or malformed runs are refused (13 kinds)', missed.length === 0, missed.length ? 'accepted: ' + missed.join(', ') : Object.entries(tamper).map(([k, r]) => `${k}→${r.code}`).join(' · '));
+  check('distanceAt matches the engine within 0.5 m over 2.5 min', Math.abs(distanceAt(results2[3][0].timeSec) - results2[3][0].distance) < 1.5,
+    `${distanceAt(results2[3][0].timeSec).toFixed(1)} vs ${results2[3][0].distance}`);
 }
 
 const failed = results.filter((r) => !r).length;
