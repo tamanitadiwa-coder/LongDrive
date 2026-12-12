@@ -3,7 +3,7 @@
 // wheel tracks, patches, joints, lane dashes, reflective markers and the
 // lime edge lines. Same constants and the same hash, so a given stretch of
 // road looks the same as in the browser game.
-import { AlphaType, ColorType, PaintStyle, Skia, TileMode, type SkCanvas, type SkImage, type SkPaint, type SkPathBuilder } from '@shopify/react-native-skia';
+import { FilterMode, MipmapMode, AlphaType, ColorType, PaintStyle, Skia, TileMode, type SkCanvas, type SkImage, type SkPaint, type SkPathBuilder } from '@shopify/react-native-skia';
 import { hash01 } from '../engine/rng';
 import type { View } from '../engine/view';
 
@@ -111,7 +111,7 @@ export function createRoad(view: View, laneWidth: number): RoadRenderer {
       if (v0 < 0) v0 = 0;
       const sy = GRAIN_H * (1 - v1), sh = GRAIN_H * (v1 - v0);
       if (sh <= 0) continue;
-      canvas.drawImageRect(img, Skia.XYWHRect(0, sy, GRAIN_W, sh), Skia.XYWHRect(view.W / 2 - w / 2, y0, w, y - y0), pGrain);
+      canvas.drawImageRectOptions(img, Skia.XYWHRect(0, sy, GRAIN_W, sh), Skia.XYWHRect(view.W / 2 - w / 2, y0, w, y - y0), FilterMode.Linear, MipmapMode.None, pGrain); // smoothed like the browser canvas
     }
   }
 

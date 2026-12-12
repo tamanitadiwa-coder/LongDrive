@@ -54,23 +54,25 @@ is added together with the first native module.)
 iOS follows the same path once the Apple Developer Program (US$99/year) is approved;
 Android development never waits for it.
 
-## What works now (Phase 2A)
+## What works now (Phases 2A–2C)
 
 | Feature | State |
 | --- | --- |
-| TAMANY.TECH opening on every launch (skippable after 1.7 s) | Implemented · bundle verified · **not yet seen on a phone** |
-| Main menu: Play, Garage, Ranking, Settings, over the moving road with your car | Implemented |
-| Game screen foundation: real road, your car in its paint, real speed curve (108 → 209 km/h), swipe steering with the browser game's rules and lane buffer, pause, Android back = pause | Implemented · engine parity tested |
+| TAMANY.TECH opening on every launch (skippable after 1.7 s) | Implemented · **not yet seen on a phone** |
+| Main menu (Play, Garage, Ranking, Settings) over the real game world in attract mode | Implemented · rendered with the real Skia renderer in tests |
+| **The game:** traffic, fairness check, strict near misses, combo score, Ghost (0 charges at the start of a run, 3 near misses for the first charge, one more after each use, storage 1–3 by career score), crashes with slow motion, flash and camera kick, scenery zones, speed lines | Implemented · **step-for-step identical to the browser game** over 24 seeded runs (83 near misses, 17 Ghost uses), every result accepted by the server's run check |
+| HUD: score, best, combo, near-miss popup, Ghost button with charge ring, pause | Implemented |
+| Game over: score, best, distance, near misses, top combo, new best, Ghost storage and garage unlocks | Implemented |
+| Career: finished runs (once per run id), runs left from pause (distance only), unlocks — the browser game's rules | Implemented · unit tested |
 | Garage: 5 cars and 10 paints unlocked by career distance, 24-view turntable (drag / flick), selection saved | Implemented · paint pipeline tested with the real art |
-| Ranking: live world Top 100 from the existing Worker, refresh, loading / empty / offline (last saved list) states | Implemented · not yet run against the live Worker from a phone |
-| Settings: vibration on/off (real haptics on Android and iPhone), controls, about | Implemented |
-| Saves: browser-compatible schema 4 shape and checksum, backup copy, defensive loading | Implemented · unit tested |
+| Ranking: live world Top 100 from the existing Worker, refresh, loading / empty / offline (last saved list) | Implemented · not yet run against the live Worker from a phone |
+| Settings: vibration on/off; haptics for lane, edge, near miss, charge, Ghost, crash, game over, unlock | Implemented · **must be felt on a phone** |
+| Touch steering: browser swipe rules (22 px, 1.2× sideways, one lane per touch, 2-deep 220 ms buffer); Android back = pause; leaving the app pauses | Implemented |
 
-Not there yet, by plan: traffic, crashes, near misses, combo, score, Ghost (2B/2C);
-sound and music, accounts (name + PIN), your own ranking position, run submission,
-cloud progress and offline run queue (2D); controllers (2D/2E, needs a development build).
-The game screen says it is a driving preview until traffic arrives. Driving it does not
-add to your career distance, because those runs follow none of the real game's rules yet.
+Not there yet, by plan (Phase 2D): sound and music; name + PIN sign-in; your own ranking
+position; sending runs to the world ranking (game over says so); cloud progress; the offline
+run queue. Controllers come with a development build. Frame rate on real phones is not
+measured yet — please tell me how it feels on yours.
 
 ## How it is built
 
@@ -79,8 +81,8 @@ mobile/
   app/                     screens (Expo Router): _layout, index (menu), play, garage, ranking, settings
   src/engine/              pure TypeScript game logic — no React, no Skia
     config.generated.ts    GENERATED from ../js/config.js (node ../tools/sync-mobile-config.mjs)
-    rng.ts view.ts player.ts loop.ts drive.ts
-  src/render/              Skia drawing: road.ts, scene.ts, paint.ts (car paints), sprites.ts, DriveCanvas.tsx
+    rng.ts view.ts loop.ts player.ts scoring.ts fairness.ts traffic.ts environment.ts game.ts
+  src/render/              Skia drawing: GameCanvas.tsx, scene.ts, road.ts, environment.ts, assets.ts, paint.ts, sprites.ts
   src/input/               swipe steering, lane buffer
   src/garage/              catalogue, turntable
   src/persistence/         save (AsyncStorage, schema 4, checksum + backup)
@@ -94,7 +96,8 @@ mobile/
   the test runner fails if they differ.
 - **Engine parity:** `tests/mobile_engine_test.mjs` (repository root) runs this TypeScript engine
   next to the browser game's JavaScript and requires identical results: random numbers, road hash,
-  camera projection, steering traces, speed curve, distance, clock rules.
+  camera projection, steering, speed curve, clock rules, and 24 whole seeded runs (traffic,
+  scenery, near misses, score, Ghost, crash) compared after every 1/60 s step.
 - **Rendering:** each frame is one Skia Picture recorded on the JavaScript thread from a fixed
   60 Hz simulation step and handed to the canvas through a Reanimated shared value. The road,
   car paint and car placement are the browser game's code, ported. Frame rate on real phones

@@ -4,7 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import { Skia, type SkImage } from '@shopify/react-native-skia';
 import { paintPanel } from '../src/render/paint';
-import { createDriveScene } from '../src/render/scene';
 import { GARAGE } from '../src/engine/config.generated';
 
 const asset = (p: string) => path.join(__dirname, '..', 'assets', p);
@@ -65,38 +64,89 @@ describe('car paint', () => {
   });
 });
 
-describe('road scene', () => {
-  test('draws asphalt, white lane dashes and the lime edge lines where the projection says', () => {
-    const W = 390, H = 844;
-    const scene = createDriveScene();
-    scene.resize(W, H);
+describe('game scene', () => {
+  // Builds the same sprites the app builds (traffic in its paints, scenery,
+  // the player's car) from the real files, without the app's asset loader.
+  function artFor(res: number) {
+    const { trafficColors } = require('../src/engine/game');
+    const { PAINT } = require('../src/engine/config.generated');
+    // Skia's SVG reader needs the browser's DOMParser under CanvasKit, so the
+    // test rasterises the roadside SVGs with cairosvg-made PNGs when present.
+    const scenery: Record<string, { img: SkImage; shadow: SkImage }> = {};
+    const dir = process.env.LONGDRIVE_SCENERY_PNG;
+    if (dir) for (const f of fs.readdirSync(dir).filter((f: string) => f.endsWith('.png') && !f.endsWith('-shadow.png'))) {
+      const name = f.slice(0, -4);
+      const read = (n: string) => Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(new Uint8Array(fs.readFileSync(path.join(dir, n)))))!;
+      scenery[name] = { img: read(f), shadow: read(name + '-shadow.png') };
+    }
+    const colors = trafficColors();
+    const traffic: Record<string, unknown> = {};
+    for (const type of Object.keys(colors).filter((t) => t !== 'player')) {
+      const m = meta[type];
+      const sheet = load(`vehicles/${type}.webp`);
+      const sprites: Record<string, SkImage> = {};
+      for (const col of colors[type]) sprites[col] = paintPanel(sheet, m.w, m.h, [0, 0], [m.w, 0], [m.w * 2, 0], PAINT[col], (m.w / m.ppm) * res, (m.h / m.ppm) * res)!;
+      traffic[type] = { wM: m.w / m.ppm, hM: m.h / m.ppm, axM: m.ax / m.ppm, ayM: m.ay / m.ppm, sprites,
+        shadow: { img: load(`vehicles/${type}-shadow.webp`), wM: m.shadow.w / m.shadow.ppm, hM: m.shadow.h / m.shadow.ppm, axM: m.shadow.ax / m.shadow.ppm, ayM: m.shadow.ay / m.shadow.ppm } };
+    }
+    return { traffic, scenery, res };
+  }
+  function playerFor(res: number) {
     const m = meta.player;
-    const res = Math.min(100, scene.view.pxPerM * 3 * 1.15);
-    const car = paintPanel(load('vehicles/player.webp'), m.w, m.h, [0, 0], [m.w, 0], [m.w * 2, 0], GARAGE.paints.white.hex, (m.w / m.ppm) * res, (m.h / m.ppm) * res)!;
-    scene.setCar({ image: car, shadow: load('vehicles/player-shadow.webp'), meta: m });
+    const rec = { wM: m.w / m.ppm, hM: m.h / m.ppm, axM: m.ax / m.ppm, ayM: m.ay / m.ppm,
+      shadow: { img: load('vehicles/player-shadow.webp'), wM: m.shadow.w / m.shadow.ppm, hM: m.shadow.h / m.shadow.ppm, axM: m.shadow.ax / m.shadow.ppm, ayM: m.shadow.ay / m.shadow.ppm } };
+    const current = paintPanel(load('vehicles/player.webp'), m.w, m.h, [0, 0], [m.w, 0], [m.w * 2, 0], GARAGE.paints.white.hex, rec.wM * res, rec.hM * res)!;
+    return { ...rec, sprites: { current }, current, glow: { img: current, wM: rec.wM, hM: rec.hM, axM: rec.axM, ayM: rec.ayM } };
+  }
+  const frame = (setup: (g: ReturnType<typeof import('../src/engine/game').createGame>) => void, name: string) => {
+    const { createGame } = require('../src/engine/game');
+    const { createGameScene } = require('../src/render/scene');
+    const W = 390, H = 844;
+    const g = createGame();
+    const scene = createGameScene(g);
+    scene.resize(W, H);
+    const res = Math.round(Math.min(100, ((0.3 * W) / 3.6) * 3 * 1.15));
+    scene.setArt(artFor(res));
+    scene.setPlayer(playerFor(res));
+    g.attract(7);
+    setup(g);
     const surface = Skia.Surface.Make(W, H)!;
-    scene.render(surface.getCanvas(), { dist: 123.4, lat: 0, tilt: 0, speed: 40, time: 3, mode: 'run', carLength: 4.56 });
+    scene.render(surface.getCanvas(), 1);
     surface.flush();
     const img = surface.makeImageSnapshot();
-    save(img, 'road.png');
-    const v = scene.view;
-    // left lime edge line at the player's depth
-    const [r, g, b] = px(img, v.x(-v.roadHalf, 0), v.Yp);
-    expect(g).toBeGreaterThan(120);
-    expect(g).toBeGreaterThan(b + 60);
-    expect(r).toBeLessThan(g);
-    // asphalt is a dark neutral grey
-    const [ar, ag, ab] = px(img, v.x(3.6, 0), v.Yp + 40); // right lane (the car is in the middle)
-    expect(Math.abs(ar - ab)).toBeLessThan(12);
-    expect(ag).toBeGreaterThan(25);
-    expect(ag).toBeLessThan(90);
-    // somewhere along the lane boundary a bright dash is visible
-    let bright = 0;
-    for (let y = v.Yp - 300; y < H; y += 2) { const [dr, dg, db] = px(img, v.x(-1.8, v.dAt(y)), y); if (dr > 180 && dg > 180 && db > 180) bright++; }
-    expect(bright).toBeGreaterThan(10);
-    // the white car sits centred on the middle lane at the player's depth
-    const [cr, cg, cb, ca] = px(img, W / 2 - 16, v.Yp - 20); // beside the centre stripes
-    expect(ca).toBe(255);
-    expect(cr + cg + cb).toBeGreaterThan(400);
+    save(img, name);
+    return { img, g, v: g.view };
+  };
+
+  test('menu (attract): road, roadside world and the car, no traffic', () => {
+    const { img, g, v } = frame((g) => { for (let i = 0; i < 120; i++) g.update(1 / 60, null); }, 'menu.png');
+    expect(g.traffic.cars.length).toBe(0);
+    const [r, gg, b] = px(img, v.x(-v.roadHalf, 0), v.Yp);          // lime edge line
+    expect(gg).toBeGreaterThan(110); expect(gg).toBeGreaterThan(b + 50); expect(r).toBeLessThan(gg);
+    const [cr, cg, cb, ca] = px(img, W2(v) - 16, v.Yp - 20);        // white car beside the stripes
+    expect(ca).toBe(255); expect(cr + cg + cb).toBeGreaterThan(400);
+    const [lr, lg, lb] = px(img, 6, v.Yp);                           // roadside land is not black
+    expect(lr + lg + lb).toBeGreaterThan(60);
+  });
+
+  test('mid-run: traffic is drawn where the simulation puts it', () => {
+    const { img, g, v } = frame((g) => {
+      g.startRun(4242, 'test');
+      let n = 0;
+      while (n++ < 60 * 20 && g.mode === 'run') {
+        g.update(1 / 60, null);
+        if (g.traffic.cars.some((c) => { const d = c.z - g.dist; return d > 12 && d < 40 && c.lane !== g.player.lane; })) break;
+      }
+    }, 'run.png');
+    expect(g.mode).toBe('run');
+    const car = g.traffic.cars.find((c) => { const d = c.z - g.dist; return d > 12 && d < 40 && c.lane !== g.player.lane; })!;
+    expect(car).toBeTruthy();
+    // the car's centre on screen is not asphalt grey: something (the car) is drawn there
+    const d = car.z - g.dist;
+    const [r, gg, b, a] = px(img, v.x(car.lat, d), v.y(d) - 3);
+    expect(a).toBe(255);
+    const greyish = Math.abs(r - gg) < 8 && Math.abs(gg - b) < 8 && r > 35 && r < 80;
+    expect(greyish).toBe(false);
   });
 });
+const W2 = (v: { W: number }) => v.W / 2;

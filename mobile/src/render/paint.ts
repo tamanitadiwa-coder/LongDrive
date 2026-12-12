@@ -2,7 +2,7 @@
 // clipped to the car's edges → clear coat), exactly like the browser game's
 // tintSprite() and garage prepare(). Pure Skia, so it is unit-tested with
 // the real Skia renderer (CanvasKit) in tests/paint.test.ts.
-import { BlendMode, Skia, type SkImage } from '@shopify/react-native-skia';
+import { BlendMode, FilterMode, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
 
 /**
  * One paint colour of one panel set. `base`, `coat` and `mask` are the
@@ -23,15 +23,15 @@ export function paintPanel(
   const src = (p: [number, number]) => Skia.XYWHRect(p[0], p[1], w, h);
   const paint = Skia.Paint();
   paint.setAntiAlias(true);
-  c.drawImageRect(sheet, src(base), dst, paint);                         // base
+  c.drawImageRectOptions(sheet, src(base), dst, FilterMode.Linear, MipmapMode.Linear, paint);                         // base
   const tint = Skia.Paint();
   tint.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(hex), BlendMode.SrcIn));
   tint.setBlendMode(BlendMode.Multiply);                                  // paint × light
-  c.drawImageRect(sheet, src(mask), dst, tint);
+  c.drawImageRectOptions(sheet, src(mask), dst, FilterMode.Linear, MipmapMode.Linear, tint);
   const clip = Skia.Paint();
   clip.setBlendMode(BlendMode.DstIn);                                     // keep the car's own edges
-  c.drawImageRect(sheet, src(base), dst, clip);
-  c.drawImageRect(sheet, src(coat), dst, paint);                         // clear coat + glow
+  c.drawImageRectOptions(sheet, src(base), dst, FilterMode.Linear, MipmapMode.Linear, clip);
+  c.drawImageRectOptions(sheet, src(coat), dst, FilterMode.Linear, MipmapMode.Linear, paint);                         // clear coat + glow
   if (shade > 0) {
     const dark = Skia.Paint();
     dark.setColor(Skia.Color(`rgba(2,4,10,${shade})`));

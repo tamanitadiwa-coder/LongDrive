@@ -1,106 +1,232 @@
-// LongDrive — the game screen (Phase 2A foundation): the real road, your
-// car in its paint, the real speed curve (108 → 209 km/h) and touch
-// steering with the browser game's swipe rules and lane buffer. Traffic,
-// crashes, near misses, score and Ghost are ported in Phase 2B/2C — until
-// then this screen says so instead of pretending.
+// LongDrive — the game. The browser game's simulation (ported and checked
+// step for step), drawn with Skia: traffic, strict near misses, the combo
+// score, Ghost, crashes, and the run recorded into your career (distance
+// unlocks cars and paints, career score unlocks Ghost storage).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeOut } from 'react-native-reanimated';
-import { DriveCanvas } from '../src/render/DriveCanvas';
-import { createDrive } from '../src/engine/drive';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import { GameCanvas } from '../src/render/GameCanvas';
+import { createGame, type RunResult } from '../src/engine/game';
 import { createLaneQueue } from '../src/input/lanes';
 import { useSwipe } from '../src/input/useSwipe';
 import { useSave } from '../src/persistence/SaveProvider';
-import { selectedLook } from '../src/garage/catalog';
-import { haptics } from '../src/haptics';
+import { recordAbandoned, recordRun, syncGhostCapacity, unlockByDistance } from '../src/persistence/save';
+import { CARS, PAINTS, selectedLook, km } from '../src/garage/catalog';
+import { fire, haptics } from '../src/haptics';
+import { GhostButton, type GhostView } from '../src/ui/GhostButton';
 import { MenuButton } from '../src/ui/controls';
 import { caps, colors, fonts } from '../src/ui/theme';
+
+interface Hud { score: number; combo: number; ghost: GhostView }
+interface Over { result: RunResult; best: number; isBest: boolean; newCars: string[]; newPaints: string[]; capacityUp: number | null }
 
 export default function Play() {
   useKeepAwake();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { data } = useSave();
+  const { data, update } = useSave();
   const look = selectedLook(data);
   const lanes = useRef(createLaneQueue()).current;
-  const sim = useMemo(() => {
-    const d = createDrive('run', lanes, look.car);
-    d.player.onSteer = (_dir, moved) => (moved ? haptics.steer() : haptics.bump());
-    return d;
-  }, [lanes, look.car]);
+  const game = useMemo(() => createGame(), []);
   const [paused, setPaused] = useState(false);
-  const [hud, setHud] = useState({ km: '0.00', kmh: 108 });
-  const [intro, setIntro] = useState(true);
+  const [over, setOver] = useState<Over | null>(null);
+  const [hint, setHint] = useState(true);
+  const [popup, setPopup] = useState<{ id: number; text: string } | null>(null);
+  const [hud, setHud] = useState<Hud>({ score: 0, combo: 0, ghost: { charges: 0, capacity: 1, energy: 0, need: 3, active: false, left: 0, relock: false } });
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
-  // HUD: a few times a second is plenty (the road itself is drawn every frame).
+  const start = useCallback(() => {
+    const d = dataRef.current;
+    if (!game.built) game.attract(7);
+    game.setGhostCapacity(d ? Math.min(3, d.career.ghostCapacity) : 1);
+    lanes.clear();
+    game.startRun();
+    setOver(null);
+    setPaused(false);
+  }, [game, lanes]);
+
+  const started = useRef(false);
+  const onReady = useCallback(() => { if (!started.current) { started.current = true; start(); } }, [start]);
+
+  // game events → feedback and the career
   useEffect(() => {
-    const t = setInterval(() => setHud({ km: (sim.dist / 1000).toFixed(2), kmh: Math.round(sim.speed * 3.6) }), 150);
-    const i = setTimeout(() => setIntro(false), 4200);
-    return () => { clearInterval(t); clearTimeout(i); };
-  }, [sim]);
+    let pop = 0;
+    game.hooks.steer = (_dir, moved) => fire(moved ? 'lane' : 'bump');
+    game.hooks.nearMiss = (pts, combo) => {
+      fire('near');
+      setPopup({ id: ++pop, text: combo > 1 ? `+${pts}  ×${combo}` : `+${pts}  Near miss` });
+    };
+    game.hooks.ghost = (e) => { if (e === 'charge') fire('charge'); else if (e === 'start') fire('ghost'); };
+    game.hooks.crash = () => fire('crash');
+    game.hooks.over = (result) => {
+      fire('over');
+      let out: Over | null = null;
+      update((d) => {
+        const prevCap = d.career.ghostCapacity;
+        const rec = recordRun(d, { runId: result.runId, score: result.score, distance: result.distance, nearMisses: result.nearMisses, bestCombo: result.bestCombo });
+        const cap = syncGhostCapacity(d);
+        const fresh = unlockByDistance(d);
+        out = {
+          result, best: d.best, isBest: rec.isBest && !rec.duplicate,
+          newCars: fresh.cars.map((id) => CARS.find((c) => c.id === id)?.name ?? id),
+          newPaints: fresh.paints.map((id) => PAINTS[id].name),
+          capacityUp: !rec.duplicate && cap > prevCap ? cap : null,
+        };
+      });
+      setTimeout(() => {
+        if (out) { setOver(out); if (out.newCars.length || out.newPaints.length) setTimeout(() => fire('unlock'), 700); }
+      }, 0);
+    };
+    return () => { game.hooks.steer = game.hooks.nearMiss = game.hooks.ghost = game.hooks.crash = game.hooks.over = null; };
+  }, [game, update]);
 
-  // Android back button pauses first, like the browser game's Esc.
+  // a run left from the pause menu still counts its distance for the garage (never its score)
+  const leave = useCallback((then: () => void) => {
+    if (game.mode === 'run') {
+      const id = game.runStamp, dist = Math.max(0, Math.floor(game.dist - game.runStartDist));
+      update((d) => { recordAbandoned(d, id, dist); });
+    }
+    then();
+  }, [game, update]);
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (over) { router.back(); return true; }
       setPaused((p) => !p);
       return true;
     });
-    return () => sub.remove();
-  }, []);
+    const app = AppState.addEventListener('change', (s) => { if (s !== 'active' && game.mode === 'run') setPaused(true); });
+    const h = setTimeout(() => setHint(false), 3200);
+    return () => { sub.remove(); app.remove(); clearTimeout(h); };
+  }, [over, router, game]);
 
-  const onLane = useCallback((dir: 'left' | 'right') => { if (!paused) lanes.push(dir); }, [lanes, paused]);
+  const last = useRef(0);
+  const onFrame = useCallback(() => {
+    const now = Date.now();
+    if (now - last.current < 90) return;
+    last.current = now;
+    const gh = game.ghost;
+    setHud({
+      score: game.scoring.score,
+      combo: game.scoring.combo,
+      ghost: { charges: gh.charges, capacity: gh.capacity, energy: gh.energy, need: gh.need, active: gh.active, left: gh.active ? Math.max(0, gh.left) / 1.8 : 0, relock: gh.relock > 0 },
+    });
+  }, [game]);
+
+  const onLane = useCallback((dir: 'left' | 'right') => { if (!paused && game.mode === 'run') lanes.push(dir); }, [lanes, paused, game]);
   const touch = useSwipe(onLane);
+  const best = Math.max(data?.best ?? 0, hud.score);
 
   return (
     <View style={styles.root}>
-      <DriveCanvas sim={sim} carId={look.car.id} paintHex={look.hex} paused={paused} />
+      <GameCanvas game={game} lanes={lanes} carId={look.car.id} paintHex={look.hex} paused={paused} onReady={onReady} onFrame={onFrame} />
       <View style={StyleSheet.absoluteFill} {...touch} />
 
-      <View style={[styles.hud, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
-        <View>
-          <Text style={styles.hudBig}>{hud.km}<Text style={styles.hudUnit}> km</Text></Text>
-          <Text style={styles.hudSmall}>{hud.kmh} km/h</Text>
-        </View>
+      <View style={[styles.top, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
         <Pressable accessibilityRole="button" accessibilityLabel="Pause" hitSlop={14} onPress={() => { haptics.tick(); setPaused(true); }} style={styles.pauseBtn}>
           <View style={styles.bar} /><View style={styles.bar} />
         </Pressable>
+        <View style={styles.scoreBox} pointerEvents="none">
+          <Text style={styles.score}>{hud.score.toLocaleString()}</Text>
+          <Text style={styles.best}>Best {best.toLocaleString()}</Text>
+        </View>
+        <View style={styles.comboBox} pointerEvents="none">
+          {hud.combo > 1 && <><Text style={styles.combo}>×{hud.combo}</Text><Text style={styles.comboLabel}>Combo</Text></>}
+        </View>
       </View>
 
-      {intro && !paused && (
-        <Animated.View exiting={FadeOut.duration(400)} style={[styles.intro, { bottom: insets.bottom + 40 }]} pointerEvents="none">
-          <Text style={styles.introTitle}>Swipe left or right to change lane</Text>
-          <Text style={styles.introNote}>Driving preview · traffic, score and Ghost arrive in the next build</Text>
+      {popup && !over && (
+        <Animated.Text key={popup.id} entering={FadeIn.duration(120)} exiting={FadeOut.duration(500)} style={[styles.popup, { top: insets.top + 96 }]} pointerEvents="none">
+          {popup.text}
+        </Animated.Text>
+      )}
+
+      {hint && !over && (
+        <Animated.View exiting={FadeOut.duration(400)} style={[styles.hint, { bottom: insets.bottom + 140 }]} pointerEvents="none">
+          <Text style={styles.hintText}>Swipe left or right</Text>
         </Animated.View>
       )}
 
-      {paused && (
-        <View style={styles.pause}>
-          <Text style={styles.pauseTitle}>Paused</Text>
-          <View style={styles.pauseBtns}>
+      {!over && (
+        <View style={[styles.ghost, { bottom: insets.bottom + 28 }]} pointerEvents="box-none">
+          <GhostButton g={hud.ghost} onPress={() => { if (!paused) game.activateGhost(); }} />
+        </View>
+      )}
+
+      {paused && !over && (
+        <View style={styles.sheet}>
+          <Text style={styles.sheetTitle}>Paused</Text>
+          <View style={styles.sheetBtns}>
             <MenuButton label="Resume" primary onPress={() => setPaused(false)} />
-            <MenuButton label="Main menu" onPress={() => router.back()} />
+            <MenuButton label="Restart" onPress={() => leave(start)} />
+            <MenuButton label="Main menu" onPress={() => leave(() => router.back())} />
           </View>
         </View>
       )}
+
+      {over && (
+        <Animated.View entering={FadeIn.duration(300)} style={styles.sheet}>
+          <Text style={styles.eyebrow}>Crashed</Text>
+          <Text style={styles.final}>{over.result.score.toLocaleString()}</Text>
+          {over.isBest && <Text style={styles.tag}>New best</Text>}
+          <View style={styles.stats}>
+            <Stat label="Best" value={over.best.toLocaleString()} />
+            <Stat label="Distance" value={`${km(over.result.distance)} km`} />
+            <Stat label="Near misses" value={String(over.result.nearMisses)} />
+            <Stat label="Top combo" value={over.result.bestCombo > 1 ? `×${over.result.bestCombo}` : '—'} />
+          </View>
+          {over.capacityUp && <Text style={styles.unlock}>Ghost storage now holds {over.capacityUp}</Text>}
+          {over.newCars.length > 0 && <Text style={styles.unlock}>New in your garage: {over.newCars.join(', ')}</Text>}
+          {over.newPaints.length > 0 && <Text style={styles.unlock}>New paint: {over.newPaints.join(', ')}</Text>}
+          <Text style={styles.local}>Saved on this phone. World ranking from the app arrives with name + PIN sign-in.</Text>
+          <View style={styles.sheetBtns}>
+            <MenuButton label="Restart" primary onPress={start} />
+            <MenuButton label="Main menu" onPress={() => router.back()} />
+          </View>
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statLabel}>{label}</Text>
+      <Text style={styles.statValue}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.black },
-  hud: { position: 'absolute', left: 20, right: 20, top: 0, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  hudBig: { fontFamily: fonts.wordmark, fontSize: 30, color: colors.white },
-  hudUnit: { fontFamily: fonts.display, fontSize: 14, color: colors.silver },
-  hudSmall: { ...caps(10, 0.28), color: colors.ice, marginTop: 2 },
-  pauseBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(8,13,24,0.7)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  top: { position: 'absolute', left: 16, right: 16, top: 0, flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
+  pauseBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(8,13,24,0.7)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   bar: { width: 3, height: 13, backgroundColor: colors.white, borderRadius: 1 },
-  intro: { position: 'absolute', left: 24, right: 24, alignItems: 'center' },
-  introTitle: { ...caps(12, 0.2), color: colors.white, textAlign: 'center' },
-  introNote: { fontFamily: fonts.display, fontSize: 12, color: colors.dim, marginTop: 8, textAlign: 'center' },
-  pause: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.78)', justifyContent: 'center', paddingHorizontal: 32 },
-  pauseTitle: { fontFamily: fonts.wordmark, fontSize: 38, color: colors.white, textAlign: 'center', marginBottom: 28 },
-  pauseBtns: { gap: 12 },
+  scoreBox: { alignItems: 'center', flex: 1 },
+  score: { fontFamily: fonts.wordmark, fontSize: 34, color: colors.white },
+  best: { ...caps(9, 0.28), color: colors.silver },
+  comboBox: { width: 42 + 20, alignItems: 'flex-end' },
+  combo: { fontFamily: fonts.wordmark, fontSize: 26, color: colors.lime },
+  comboLabel: { ...caps(8, 0.3), color: colors.silver },
+  popup: { position: 'absolute', alignSelf: 'center', ...caps(13, 0.2), color: colors.lime },
+  hint: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  hintText: { ...caps(12, 0.28), color: colors.white },
+  ghost: { position: 'absolute', right: 22 },
+  sheet: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', paddingHorizontal: 32 },
+  sheetTitle: { fontFamily: fonts.wordmark, fontSize: 38, color: colors.white, textAlign: 'center', marginBottom: 28 },
+  sheetBtns: { gap: 12, marginTop: 8 },
+  eyebrow: { ...caps(11, 0.36), color: colors.lime, textAlign: 'center' },
+  final: { fontFamily: fonts.wordmark, fontSize: 60, color: colors.white, textAlign: 'center' },
+  tag: { ...caps(11, 0.32), color: colors.ice, textAlign: 'center', marginTop: 2 },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginVertical: 22, rowGap: 14 },
+  stat: { width: '48%' },
+  statLabel: { ...caps(9, 0.26), color: colors.dim },
+  statValue: { fontFamily: fonts.display, fontSize: 19, color: colors.white, marginTop: 2 },
+  unlock: { fontFamily: fonts.display, fontSize: 13, color: colors.ice, textAlign: 'center', marginBottom: 6 },
+  local: { fontFamily: fonts.display, fontSize: 11, color: colors.dim, textAlign: 'center', marginTop: 6, marginBottom: 14 },
 });

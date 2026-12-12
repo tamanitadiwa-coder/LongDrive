@@ -1,105 +1,107 @@
-// LongDrive — the driving scene drawn with Skia (road, player car, shadow,
-// motion streaks, speed lines, haze and vignette). Ported from the
-// browser game's g.render / drawVehicle / drawShadow / drawSpeedLines
-// (js/game/game.js) with the same projection and constants.
-//
-// Phase 2A draws the road and the player's car. Traffic, roadside scenery
-// and effects arrive with the gameplay port (Phase 2B/2C).
-import { PaintStyle, Skia, StrokeCap, TileMode, type SkCanvas, type SkPaint } from '@shopify/react-native-skia';
+// LongDrive — the game drawn with Skia, one frame at a time. Port of the
+// browser game's g.render (js/game/game.js): roadside world, road, every
+// vehicle's ground shadow first, vehicles far → near with the player at its
+// depth, speed lines, haze and vignette, then the crash flash, the lime
+// near-miss glow and the Ice-blue Ghost glow. Same projection and constants.
+import { FilterMode, MipmapMode, BlendMode, PaintStyle, Skia, StrokeCap, TileMode, type SkCanvas, type SkImage, type SkPaint } from '@shopify/react-native-skia';
 import { CONFIG } from '../engine/config.generated';
-import { createView, type View } from '../engine/view';
+import type { Game } from '../engine/game';
+import type { Car } from '../engine/traffic';
 import { createRoad, type RoadRenderer } from './road';
-import type { CarSprite } from './sprites';
+import { createEnvironmentRenderer, type EnvironmentRenderer } from './environment';
+import type { GameArt, PlayerRec } from './assets';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const VEHICLE_META = require('../../assets/vehicles/vehicles.json') as { _: { sinElev: number } };
 
 const LEN_EXP = 1.4;
 const SIN_ELEV = VEHICLE_META._.sinElev;
+const byZDesc = (a: Car, b: Car) => b.z - a.z;
 
-export interface DriveFrame {
-  dist: number;      // metres travelled (blended)
-  lat: number;       // player lateral position (blended)
-  tilt: number;      // player body tilt in radians (blended)
-  speed: number;     // m/s
-  time: number;      // seconds since the scene started
-  mode: 'attract' | 'run';
-  carLength: number; // player body length (m), for the streaks
-}
+interface Placed { img: SkImage; wM: number; hM: number; axM: number; ayM: number }
 
-export interface DriveScene {
-  view: View;
+export interface GameScene {
   resize(W: number, H: number): void;
-  setCar(sprite: CarSprite | null): void;
-  render(canvas: SkCanvas, f: DriveFrame): void;
+  setArt(art: GameArt | null): void;
+  setPlayer(rec: PlayerRec | null): void;
+  render(canvas: SkCanvas, alpha: number): void;
 }
 
-export function createDriveScene(): DriveScene {
-  const view = createView(CONFIG.view);
+export function createGameScene(g: Game): GameScene {
+  const view = g.view;
+  const pcfg = CONFIG.player;
+  const ghcfg = CONFIG.ghost;
   let road: RoadRenderer | null = null;
-  let car: CarSprite | null = null;
-  const ground = Skia.Paint();
-  ground.setColor(Skia.Color('#07090c'));
-  const haze = Skia.Paint();
-  const vignette = Skia.Paint();
-  const imgPaint = Skia.Paint();
-  imgPaint.setAntiAlias(true);
-  const shadowPaint = Skia.Paint();
-  shadowPaint.setAlphaf(0.82);
+  let envR: EnvironmentRenderer | null = null;
+  let art: GameArt | null = null;
+  let me: PlayerRec | null = null;
+
+  const ground = Skia.Paint(); ground.setColor(Skia.Color('#07090c'));
+  const haze = Skia.Paint(), vignette = Skia.Paint(), iceEdge = Skia.Paint(), limeL = Skia.Paint(), limeR = Skia.Paint();
+  const img = Skia.Paint(); img.setAntiAlias(true);
   const streak = Skia.Paint();
-  const lines: SkPaint = Skia.Paint();
-  lines.setStyle(PaintStyle.Stroke);
-  lines.setStrokeWidth(1.5);
-  lines.setStrokeCap(StrokeCap.Butt);
-  lines.setAntiAlias(true);
+  const lines = Skia.Paint(); lines.setStyle(PaintStyle.Stroke); lines.setStrokeWidth(1.5); lines.setStrokeCap(StrokeCap.Butt); lines.setAntiAlias(true);
+  const ring = Skia.Paint(); ring.setStyle(PaintStyle.Stroke); ring.setAntiAlias(true);
+  const fill = Skia.Paint(); fill.setAntiAlias(true);
   const linePath = Skia.PathBuilder.Make();
 
   function resize(W: number, H: number) {
     view.resize(W, H);
     road = createRoad(view, CONFIG.view.laneWidth);
-    haze.setShader(Skia.Shader.MakeLinearGradient({ x: 0, y: 0 }, { x: 0, y: H * 0.22 },
-      [Skia.Color('rgba(8,9,10,0.55)'), Skia.Color('rgba(8,9,10,0)')], null, TileMode.Clamp));
-    vignette.setShader(Skia.Shader.MakeLinearGradient({ x: 0, y: H * 0.84 }, { x: 0, y: H },
-      [Skia.Color('rgba(0,0,0,0)'), Skia.Color('rgba(0,0,0,0.42)')], null, TileMode.Clamp));
-    streak.setShader(Skia.Shader.MakeLinearGradient({ x: 0, y: 0 }, { x: 0, y: 1 },
-      [Skia.Color('rgba(255,255,255,0.55)'), Skia.Color('rgba(255,255,255,0)')], null, TileMode.Clamp));
+    if (art) envR = createEnvironmentRenderer(view, g.env, art.scenery);
+    const lin = (p: SkPaint, x0: number, y0: number, x1: number, y1: number, c: string[]) =>
+      p.setShader(Skia.Shader.MakeLinearGradient({ x: x0, y: y0 }, { x: x1, y: y1 }, c.map((s) => Skia.Color(s)), null, TileMode.Clamp));
+    lin(haze, 0, 0, 0, H * 0.22, ['rgba(8,9,10,0.55)', 'rgba(8,9,10,0)']);
+    lin(vignette, 0, H * 0.84, 0, H, ['rgba(0,0,0,0)', 'rgba(0,0,0,0.42)']);
+    lin(limeL, 0, 0, W * 0.22, 0, ['rgba(198,255,0,1)', 'rgba(198,255,0,0)']);
+    lin(limeR, W, 0, W * 0.78, 0, ['rgba(198,255,0,1)', 'rgba(198,255,0,0)']);
+    lin(streak, 0, 0, 0, 1, ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0)']);
+    // the browser's two-circle radial gradient (inner radius → outer radius)
+    iceEdge.setShader(Skia.Shader.MakeTwoPointConicalGradient(
+      { x: W / 2, y: H * 0.62 }, Math.min(W, H) * 0.32, { x: W / 2, y: H * 0.62 }, Math.max(W, H) * 0.75,
+      [Skia.Color('rgba(111,227,255,0)'), Skia.Color('rgba(111,227,255,1)')], null, TileMode.Clamp));
   }
 
-  /** drawVehicle(): sprite anchored at its ground centre, scaled by the perspective at depth d. */
-  function drawSprite(canvas: SkCanvas, img: CarSprite['image'], wM: number, hM: number, axM: number, ayM: number,
-    lat: number, d: number, tilt: number, paint: SkPaint) {
+  function drawVehicle(canvas: SkCanvas, rec: Placed, lat: number, d: number, tilt: number, paint: SkPaint) {
     const K = view.K;
     const p = K / (K + d);
     const x = view.W * 0.5 + lat * view.pxPerM * p;
     const yc = view.y(d);
     const sx = view.pxPerM * p;
     const sy = ((view.Yp - view.Yh) / K / SIN_ELEV) * Math.pow(p, LEN_EXP);
-    const w = wM * sx, h = hM * sy, ox = axM * sx, oy = ayM * sy;
-    const src = Skia.XYWHRect(0, 0, img.width(), img.height());
+    const w = rec.wM * sx, h = rec.hM * sy, ox = rec.axM * sx, oy = rec.ayM * sy;
+    const src = Skia.XYWHRect(0, 0, rec.img.width(), rec.img.height());
     if (tilt) {
       canvas.save();
       canvas.translate(x, yc);
       canvas.rotate((tilt * 180) / Math.PI, 0, 0);
-      canvas.drawImageRect(img, src, Skia.XYWHRect(-ox, -oy, w, h), paint);
+      canvas.drawImageRectOptions(rec.img, src, Skia.XYWHRect(-ox, -oy, w, h), FilterMode.Linear, MipmapMode.None, paint); // smoothed like the browser canvas
       canvas.restore();
     } else {
-      canvas.drawImageRect(img, src, Skia.XYWHRect(x - ox, yc - oy, w, h), paint);
+      canvas.drawImageRectOptions(rec.img, src, Skia.XYWHRect(x - ox, yc - oy, w, h), FilterMode.Linear, MipmapMode.None, paint); // smoothed like the browser canvas
     }
   }
+  const asPlaced = (r: { wM: number; hM: number; axM: number; ayM: number }, im: SkImage): Placed => ({ img: im, wM: r.wM, hM: r.hM, axM: r.axM, ayM: r.ayM });
 
-  function drawSpeedLines(canvas: SkCanvas, f: DriveFrame) {
-    if (f.mode !== 'run') return;
-    const k = (f.speed - 38) / (CONFIG.player.maxSpeed - 38);
+  function drawShadow(canvas: SkCanvas, rec: { shadow: Placed & { img: SkImage } } | PlayerRec, lat: number, d: number, k = 1) {
+    img.setAlphaf(0.82 * k);
+    drawVehicle(canvas, rec.shadow as Placed, lat, d, 0, img);
+    img.setAlphaf(1);
+  }
+
+  function drawSpeedLines(canvas: SkCanvas, rDist: number) {
+    if (g.mode !== 'run') return;
+    const k = (g.speed - 38) / (pcfg.maxSpeed - 38);
     if (k <= 0) return;
     const SEG = 9;
-    const z0 = Math.floor((f.dist + view.dBottom) / SEG);
-    const z1 = Math.ceil((f.dist + view.dTop * 0.7) / SEG);
+    const z0 = Math.floor((rDist + view.dBottom) / SEG);
+    const z1 = Math.ceil((rDist + view.dTop * 0.7) / SEG);
     lines.setColor(Skia.Color(`rgba(255,255,255,${Math.min(1, k) * 0.3})`));
     for (let i = z0; i <= z1; i++) {
       for (let s = -1; s <= 1; s += 2) {
         const h = ((i * 73 + (s + 1) * 37) % 101) / 101; // same (sign-keeping) maths as the browser game
         if (h > 0.55) continue;
         const lat = s * (view.roadHalf + 0.9 + h * 6.5);
-        const za = i * SEG + h * 4 - f.dist;
+        const za = i * SEG + h * 4 - rDist;
         const zb = za + 4 + h * 5;
         linePath.moveTo(view.x(lat, za), view.y(za));
         linePath.lineTo(view.x(lat, zb), view.y(zb));
@@ -108,40 +110,141 @@ export function createDriveScene(): DriveScene {
     canvas.drawPath(linePath.detach(), lines);
   }
 
-  function drawPlayer(canvas: SkCanvas, f: DriveFrame) {
-    if (!car) return;
-    const m = car.meta;
-    // motion streaks behind the car (length grows with speed)
-    const norm = (f.speed - CONFIG.player.attractSpeed) / (CONFIG.player.maxSpeed - CONFIG.player.attractSpeed);
-    const len = view.H * (0.05 + 0.11 * Math.max(0, norm));
-    const yRear = view.y(-f.carLength / 2 + 0.2);
-    for (let i = -2; i <= 2; i++) {
-      const jitter = Math.sin(f.time * 37 + i * 1.7) * 0.06;
-      const x = view.x(f.lat + i * 0.34 + jitter, -f.carLength / 2);
-      const h = len * (0.7 + 0.3 * Math.abs(Math.sin(i * 2.1)));
-      canvas.save();
-      canvas.translate(x - 0.8, yRear);
-      canvas.scale(1.6, h);
+  function drawPlayer(canvas: SkCanvas, lat: number, tilt: number) {
+    if (!me) return;
+    const P = g.P;
+    const body = asPlaced(me, me.current);
+    if (g.mode === 'run' || g.mode === 'attract') {
+      const norm = (g.speed - pcfg.attractSpeed) / (pcfg.maxSpeed - pcfg.attractSpeed);
+      const len = view.H * (0.05 + 0.11 * Math.max(0, norm));
+      const yRear = view.y(-P.l / 2 + 0.2);
       streak.setAlphaf(0.32);
-      canvas.drawRect(Skia.XYWHRect(0, 0, 1, 1), streak);
-      canvas.restore();
+      for (let i = -2; i <= 2; i++) {
+        const jitter = Math.sin(g.time * 37 + i * 1.7) * 0.06;
+        const x = view.x(lat + i * 0.34 + jitter, -P.l / 2);
+        canvas.save();
+        canvas.translate(x - 0.8, yRear);
+        canvas.scale(1.6, len * (0.7 + 0.3 * Math.abs(Math.sin(i * 2.1))));
+        canvas.drawRect(Skia.XYWHRect(0, 0, 1, 1), streak);
+        canvas.restore();
+      }
     }
-    drawSprite(canvas, car.image, m.w / m.ppm, m.h / m.ppm, m.ax / m.ppm, m.ay / m.ppm, f.lat, 0, f.tilt, imgPaint);
+    const gh = g.ghost;
+    if (gh.active) {
+      for (let k = 1; k <= 3; k++) {
+        img.setAlphaf(0.18 / k);
+        drawVehicle(canvas, body, g.latHist[k * 2] || lat, -k * 1.1, tilt, img);
+      }
+      img.setBlendMode(BlendMode.Plus); // 'lighter'
+      img.setAlphaf(0.4 + 0.12 * Math.sin(g.time * 10));
+      drawVehicle(canvas, asPlaced(me.glow, me.glow.img), lat, 0, tilt, img);
+      img.setBlendMode(BlendMode.SrcOver);
+      const warning = gh.grace > 0 || gh.left < ghcfg.warnSec;
+      img.setAlphaf(warning && Math.floor(g.time * 14) % 2 === 0 ? 0.85 : 0.55);
+      drawVehicle(canvas, body, lat, 0, tilt, img);
+      img.setAlphaf(1);
+    } else {
+      drawVehicle(canvas, body, lat, 0, tilt, img);
+    }
+    if (gh.burst > 0 || gh.endBurst > 0) {
+      const start = gh.burst > 0;
+      const b = start ? gh.burst : gh.endBurst;
+      const grow = 1 - b;
+      const rx = (P.w / 2 + 0.5 + grow * (start ? 2.6 : 1.4)) * view.pxPerM;
+      const ry = rx * 1.75 * ((view.Yp - view.Yh) / (view.K * view.pxPerM));
+      ring.setColor(Skia.Color(start ? `rgba(111,227,255,${b * 0.9})` : `rgba(220,248,255,${b * 0.7})`));
+      ring.setStrokeWidth(start ? 3 : 2);
+      canvas.drawOval(Skia.XYWHRect(view.x(lat, 0) - rx, view.Yp - ry, rx * 2, ry * 2), ring);
+    }
+    if (g.nearFlash > 0) {
+      const xSide = view.x(lat + g.nearSide * (P.w / 2 + 0.25), 0);
+      const y0 = view.y(P.l / 2);
+      const y1 = view.y(-P.l / 2);
+      fill.setColor(Skia.Color(`rgba(198,255,0,${g.nearFlash * 0.85})`));
+      canvas.drawRect(Skia.XYWHRect(xSide - 1.5, y0, 3, y1 - y0), fill);
+      const f = g.nearFlash;
+      fill.setColor(Skia.Color(`rgba(255,255,255,${f * 0.42})`));
+      for (let i = 0; i < 3; i++) {
+        const xs = view.x(lat + g.nearSide * (P.w / 2 + 0.55 + i * 0.32), 0);
+        const len = (y1 - y0) * (0.5 + 0.25 * i) * (0.6 + 0.8 * (1 - f));
+        canvas.drawRect(Skia.XYWHRect(xs - 0.6, y0 + (y1 - y0) * (0.15 * i) + (1 - f) * 40, 1.2, len), fill);
+      }
+    }
   }
 
-  function render(canvas: SkCanvas, f: DriveFrame) {
+  function render(canvas: SkCanvas, alpha: number) {
     if (!road) return;
+    const player = g.player;
+    const rDist = g.prevDist + (g.dist - g.prevDist) * alpha;
+    const pLat = player.prevLat + (player.lat - player.prevLat) * alpha;
+    const pTilt = player.prevTilt + (player.tilt - player.prevTilt) * alpha;
+    const dTop = view.dTop + 6;
+
     canvas.drawRect(Skia.XYWHRect(0, 0, view.W, view.H), ground);
-    road.render(canvas, f.dist);
-    if (car) {
-      const s = car.meta.shadow;
-      drawSprite(canvas, car.shadow, s.w / s.ppm, s.h / s.ppm, s.ax / s.ppm, s.ay / s.ppm, f.lat, 0, 0, shadowPaint);
+    canvas.save();
+    if (g.cam.x || g.cam.y) canvas.translate(g.cam.x, g.cam.y);
+
+    if (envR) envR.renderGround(canvas, rDist, g.time);
+    road.render(canvas, rDist);
+    if (envR) {
+      envR.renderShadows(canvas, rDist);
+      envR.renderRails(canvas, rDist);
+      envR.renderObjects(canvas, rDist);
     }
-    drawPlayer(canvas, f);
-    drawSpeedLines(canvas, f);
+
+    // Like the browser game, drawing sorts the traffic list itself (far → near).
+    // The simulation reads that same list, so this keeps both games' behaviour alike.
+    const cars = g.traffic.cars;
+    cars.sort(byZDesc);
+
+    if (art) {
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
+        const d = c.prevZ + (c.z - c.prevZ) * alpha - rDist;
+        if (d > dTop) continue;
+        const rec = art.traffic[c.type];
+        if (rec) drawShadow(canvas, { shadow: asPlaced(rec.shadow, rec.shadow.img) }, c.lat, d);
+      }
+    }
+    if (me) drawShadow(canvas, { shadow: asPlaced(me.shadow, me.shadow.img) }, pLat, 0, g.ghost.active ? 0.3 : 1);
+
+    let playerDrawn = false;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      const d = c.prevZ + (c.z - c.prevZ) * alpha - rDist;
+      if (!playerDrawn && d < 0) { drawPlayer(canvas, pLat, pTilt); playerDrawn = true; }
+      if (d > dTop || !art) continue;
+      const rec = art.traffic[c.type];
+      const sprite = rec?.sprites[c.color];
+      if (rec && sprite) drawVehicle(canvas, asPlaced(rec, sprite), c.lat, d, 0, img);
+    }
+    if (!playerDrawn) drawPlayer(canvas, pLat, pTilt);
+
+    drawSpeedLines(canvas, rDist);
     canvas.drawRect(Skia.XYWHRect(0, 0, view.W, view.H * 0.22), haze);
     canvas.drawRect(Skia.XYWHRect(0, view.H * 0.84, view.W, view.H * 0.16), vignette);
+    canvas.restore();
+
+    if (g.flash > 0) {
+      fill.setColor(Skia.Color(`rgba(255,255,255,${g.flash * 0.5})`));
+      canvas.drawRect(Skia.XYWHRect(0, 0, view.W, view.H), fill);
+    }
+    if (g.nearFlash > 0) {
+      const p = g.nearSide < 0 ? limeL : limeR;
+      p.setAlphaf(g.nearFlash * g.nearFlash * 0.2);
+      canvas.drawRect(Skia.XYWHRect(g.nearSide < 0 ? 0 : view.W * 0.78, 0, view.W * 0.22, view.H), p);
+    }
+    const gb = g.ghost.burst;
+    if (gb > 0) {
+      iceEdge.setAlphaf(gb * 0.22);
+      canvas.drawRect(Skia.XYWHRect(0, 0, view.W, view.H), iceEdge);
+    }
   }
 
-  return { view, resize, setCar: (s) => { car = s; }, render };
+  return {
+    resize,
+    setArt(a) { art = a; if (a && road) envR = createEnvironmentRenderer(view, g.env, a.scenery); },
+    setPlayer(rec) { me = rec; },
+    render,
+  };
 }

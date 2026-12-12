@@ -11,7 +11,9 @@
 // Sign-in tokens never go in here — they belong in the device keychain
 // (expo-secure-store) when accounts arrive.
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { GARAGE } from '../engine/config.generated';
+import { CONFIG, GARAGE } from '../engine/config.generated';
+
+const GHOST = CONFIG.ghost;
 
 export const SCHEMA = 4;
 const KEY = 'longdrive.save';
@@ -26,7 +28,7 @@ export interface SaveData {
   settings: { sound: boolean; haptics: boolean };
   stats: { runs: number; nearMisses: number; bestCombo: number; abandoned: number };
   records: { bestDistance: number; bestNearMisses: number };
-  career: { score: number; ghostCapacity: number; distance: number; lastRunId: string };
+  career: { score: number; ghostCapacity: number; distance: number; lastRunId: string; lastLeftId: string };
   garage: {
     selected: CarId;
     owned: Record<string, boolean>;
@@ -52,7 +54,7 @@ export function defaults(): SaveData {
     settings: { sound: true, haptics: true },
     stats: { runs: 0, nearMisses: 0, bestCombo: 0, abandoned: 0 },
     records: { bestDistance: 0, bestNearMisses: 0 },
-    career: { score: 0, ghostCapacity: 1, distance: 0, lastRunId: '' },
+    career: { score: 0, ghostCapacity: 1, distance: 0, lastRunId: '', lastLeftId: '' },
     garage: { selected: GARAGE.cars[0].id, owned, paint, paints },
     meta: { rev: 0, savedAt: 0 },
   };
@@ -101,6 +103,7 @@ export function normalise(saved: unknown): SaveData {
     ghostCapacity: Math.min(3, Math.max(1, num(c.ghostCapacity, 1))),
     distance: num(c.distance),
     lastRunId: typeof c.lastRunId === 'string' ? c.lastRunId : '',
+    lastLeftId: typeof c.lastLeftId === 'string' ? c.lastLeftId : '',
   };
   const g = isObj(saved.garage) ? saved.garage : {};
   for (const car of GARAGE.cars) {
@@ -120,12 +123,73 @@ export function normalise(saved: unknown): SaveData {
   return applyUnlocks(out);
 }
 
-/** Cars and paints unlock by career distance and stay unlocked forever (same rule as the browser game). */
+/**
+ * Cars and paints unlock by career distance and stay unlocked forever.
+ * Same rule as the browser game's storage.unlockByDistance(): paints first,
+ * then cars; a newly unlocked car starts in its own paint if that paint is
+ * unlocked, otherwise in the first unlocked paint. Returns what is new.
+ */
+export function unlockByDistance(d: SaveData): { cars: CarId[]; paints: PaintId[] } {
+  const g = d.garage;
+  const cars: CarId[] = [], paints: PaintId[] = [];
+  for (const [id, p] of Object.entries(GARAGE.paints)) {
+    if (!g.paints[id] && d.career.distance >= (p.unlockKm || 0) * 1000) { g.paints[id] = true; paints.push(id as PaintId); }
+  }
+  for (const car of GARAGE.cars) {
+    if (!g.owned[car.id] && d.career.distance >= car.unlockKm * 1000) {
+      g.owned[car.id] = true;
+      g.paint[car.id] = (g.paints[car.paint] ? car.paint : firstPaint(g.paints)) as PaintId;
+      cars.push(car.id);
+    }
+  }
+  return { cars, paints };
+}
+function firstPaint(paints: Record<string, boolean>): string {
+  const ids = Object.keys(GARAGE.paints);
+  return ids.find((id) => paints[id]) || ids[0] || 'white';
+}
 export function applyUnlocks(d: SaveData): SaveData {
-  const km = d.career.distance / 1000;
-  for (const c of GARAGE.cars) if (km >= c.unlockKm) d.garage.owned[c.id] = true;
-  for (const [id, p] of Object.entries(GARAGE.paints)) if (km >= p.unlockKm) d.garage.paints[id] = true;
+  unlockByDistance(d);
   return d;
+}
+
+export interface RunRecordInput { runId: string; score: number; distance: number; nearMisses: number; bestCombo: number }
+/** A finished run (a crash ends it). Once per run id. Same bookkeeping as storage.recordRun(). */
+export function recordRun(d: SaveData, r: RunRecordInput): { isBest: boolean; duplicate: boolean } {
+  if (r.runId && r.runId === d.career.lastRunId) return { isBest: false, duplicate: true };
+  d.stats.runs += 1;
+  if (Number.isFinite(r.score) && r.score > 0) d.career.score += Math.floor(r.score);
+  if (r.runId) d.career.lastRunId = String(r.runId);
+  if (Number.isFinite(r.distance) && r.distance > 0) {
+    d.career.distance += Math.floor(r.distance);
+    d.records.bestDistance = Math.max(d.records.bestDistance, Math.floor(r.distance));
+  }
+  if (Number.isFinite(r.nearMisses)) {
+    d.stats.nearMisses += r.nearMisses;
+    d.records.bestNearMisses = Math.max(d.records.bestNearMisses, r.nearMisses);
+  }
+  if (Number.isFinite(r.bestCombo) && r.bestCombo > d.stats.bestCombo) d.stats.bestCombo = r.bestCombo;
+  const isBest = Number.isFinite(r.score) && r.score > d.best;
+  if (isBest) d.best = Math.floor(r.score);
+  return { isBest, duplicate: false };
+}
+
+/** A run left from the pause menu: its distance counts for the garage, nothing else. Once per run id. */
+export function recordAbandoned(d: SaveData, runId: string, distance: number): boolean {
+  if (!runId || runId === d.career.lastLeftId || runId === d.career.lastRunId) return false;
+  d.career.lastLeftId = runId;
+  d.stats.abandoned += 1;
+  if (Number.isFinite(distance) && distance > 0) d.career.distance += Math.floor(distance);
+  return true;
+}
+
+/** Ghost storage unlocked by career score (1 → 2 at 10,000 → 3 at 30,000), never lowered. */
+export function syncGhostCapacity(d: SaveData): number {
+  let cap = 1;
+  for (const u of GHOST.unlocks) if (d.career.score >= u.careerScore && u.charges > cap) cap = u.charges;
+  cap = Math.min(cap, GHOST.maxCapacity);
+  if (cap > d.career.ghostCapacity) d.career.ghostCapacity = cap;
+  return Math.min(GHOST.maxCapacity, d.career.ghostCapacity);
 }
 
 function parse(raw: string | null): SaveData | null {

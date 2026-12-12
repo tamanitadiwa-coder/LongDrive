@@ -10,9 +10,11 @@ import * as mRng from '../mobile/src/engine/rng.ts';
 import { createView as mView } from '../mobile/src/engine/view.ts';
 import { createPlayer as mPlayer } from '../mobile/src/engine/player.ts';
 import { createStepClock } from '../mobile/src/engine/loop.ts';
-import { speedAt as mSpeedAt, createDrive } from '../mobile/src/engine/drive.ts';
 import { CONFIG as MCONFIG, GARAGE as MGARAGE } from '../mobile/src/engine/config.generated.ts';
-import { GARAGE } from '../js/config.js';
+import { GARAGE, VEHICLES } from '../js/config.js';
+import { createGame as webGame } from '../js/game/game.js';
+import { createGame as mGame, trafficColors } from '../mobile/src/engine/game.ts';
+import { checkRun } from '../backend/handles/src/run-rules.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, info = '') => { if (cond) { pass++; console.log('ok  ', name); } else { fail++; console.log('FAIL', name, info); } };
@@ -76,16 +78,17 @@ ok('config: GARAGE identical to js/config.js', JSON.stringify(MGARAGE) === JSON.
 // speed curve and distance (game.js: speedAt, metres = speed × dt)
 {
   const webSpeedAt = (t) => CONFIG.player.startSpeed + (CONFIG.player.maxSpeed - CONFIG.player.startSpeed) * (1 - Math.exp(-t / CONFIG.player.rampSec));
+  const g = mGame();
   let same = true;
-  for (let t = 0; t < 600; t += 0.37) if (webSpeedAt(t) !== mSpeedAt(t)) same = false;
+  for (let t = 0; t < 600; t += 0.37) if (webSpeedAt(t) !== g.speedAt(t)) same = false;
   ok('speed: curve identical (108 → 209 km/h)', same);
-  const d = createDrive('run', null, { laneChangeSec: 0.17, l: 4.56 });
-  let dist = 0, rt = 0;
-  for (let i = 0; i < 3600; i++) { d.step(1 / 60); rt += 1 / 60; dist += webSpeedAt(rt) * (1 / 60); }
-  ok('drive: 60 s distance identical to the browser game\'s stepping', Math.abs(d.dist - dist) < 1e-9, `${d.dist} vs ${dist}`);
-  // exact integral of the curve over 60 s: 30·60 + 28·(60 − 95·(1 − e^(−60/95))) ≈ 2234.6 m
+  g.view.resize(393, 852);
+  g.trafficEnabled = false;
+  g.attract(7);
+  g.startRun(1, 'x');
+  for (let i = 0; i < 3600; i++) g.update(1 / 60, null);
   const exact = 30 * 60 + 28 * (60 - 95 * (1 - Math.exp(-60 / 95)));
-  ok('drive: 60 s distance matches the exact integral within 0.5 m', Math.abs(d.dist - exact) < 0.5, `${d.dist} vs ${exact}`);
+  ok('drive: 60 s distance matches the exact integral within 0.5 m', Math.abs(g.dist - g.runStartDist - exact) < 0.5, `${g.dist - g.runStartDist} vs ${exact}`);
 }
 
 // fixed-step clock rules (js/core/loop.js)
@@ -98,6 +101,82 @@ ok('config: GARAGE identical to js/config.js', JSON.stringify(MGARAGE) === JSON.
   steps = 0;
   c.frame(1000 / 60 + 5000, () => steps++);
   ok('clock: a 5 s stall is capped (≤ 8 steps, backlog dropped)', steps === 8, String(steps));
+}
+
+// whole game: seeded runs with a dodging bot, through both engines
+{
+  globalThis.performance ??= { now: () => Date.now() };
+  const colors = trafficColors();
+  const fake = { vehicles: {} };
+  for (const t of Object.keys(VEHICLES)) fake.vehicles[t] = { colors: colors[t] };
+  const snap = (g) => JSON.stringify([
+    g.mode, g.dist, g.speed, g.runTime, g.player.lat, g.player.lane, g.player.tilt,
+    g.scoring.score, g.scoring.combo, g.scoring.nearMisses, g.scoring.bestCombo,
+    g.ghost.charges, g.ghost.energy, g.ghost.need, g.ghost.active, g.ghost.left, g.ghost.used, g.ghost.earned,
+    g.cam.x, g.cam.vx, g.nearFlash, g.flash,
+    g.traffic.cars.map((c) => [c.id, c.type, c.color, c.lane, c.z, c.v, c.passed, c.ghosted]),
+    g.env.objectCount ?? g.env.objects.length,
+  ]);
+  // A late-dodging driver (late dodges are what make near misses):
+  // time to reach the next car in each lane; switch when this lane is about to close.
+  const bot = (g) => {
+    const p = g.player;
+    if (p.t < 1) return null;
+    const clear = (lane) => {
+      let t = Infinity;
+      for (const c of g.traffic.cars) {
+        if (c.lane !== lane) continue;
+        const d = c.z - g.dist, reachD = (c.len + g.P.l) / 2 + 0.3;
+        if (Math.abs(d) < reachD) return -1;
+        if (d > 0) t = Math.min(t, (d - reachD) / Math.max(0.1, g.speed - c.v));
+      }
+      return t;
+    };
+    const c = [clear(0), clear(1), clear(2)];
+    const here = c[p.lane];
+    let best = p.lane;
+    for (let k = 0; k < 3; k++) if (c[k] > c[best] + 0.05) best = k;
+    if (best === p.lane) return null;
+    const dir = best < p.lane ? -1 : 1;
+    if (c[p.lane + dir] === -1) return null;                   // something alongside: wait
+    const far = Math.abs(best - p.lane) === 2;
+    if (here > (far ? 0.9 : 0.16)) return null;                // dodge late (near misses), plan far moves early
+    return dir < 0 ? 'left' : 'right';
+  };
+  let seedsSame = 0, seeds = 0, nearTotal = 0, ghostUses = 0, crashes = 0, firstDiff = '', resultsOk = 0;
+  for (let s = 0; s < 24; s++) {
+    const a = webGame(fake), b = mGame();
+    a.view.resize(393, 852); b.view.resize(393, 852);
+    a.setGhostCapacity(1 + (s % 3)); b.setGhostCapacity(1 + (s % 3));
+    a.attract(7); b.attract(7);
+    let same = true;
+    for (let i = 0; i < 90 && same; i++) { a.update(1 / 60, null); b.update(1 / 60, null); if (snap(a) !== snap(b)) { same = false; firstDiff ||= `seed ${s} attract step ${i}`; } }
+    const stamp = (Date.now() - 400000).toString(36) + '-test' + s;
+    a.startRun(5000 + s * 7919); a.runStamp = stamp; b.startRun(5000 + s * 7919, stamp);
+    const qa = [], qb = [];
+    const la = { take: () => qa.shift() || null }, lb = { take: () => qb.shift() || null };
+    for (let i = 0; i < 60 * 300 && same && a.mode !== 'over'; i++) {
+      const dir = a.mode === 'run' ? bot(a) : null;
+      if (dir) { qa.push({ dir, recv: 0 }); qb.push({ dir, recv: 0 }); }
+      if (a.mode === 'run' && a.ghost.charges > 0 && i % 97 === 0) { a.activateGhost(); b.activateGhost(); }
+      a.update(1 / 60, la); b.update(1 / 60, lb);
+      if (snap(a) !== snap(b)) { same = false; firstDiff ||= `seed ${s} run step ${i}`; }
+    }
+    seeds++;
+    if (same) seedsSame++;
+    nearTotal += a.scoring.nearMisses; ghostUses += a.ghost.used;
+    if (a.result) {
+      crashes++;
+      if (JSON.stringify(a.result) === JSON.stringify(b.result)) {
+        const r = b.result;
+        const chk = checkRun({ id: r.runId, distance: r.distance, score: r.score, timeSec: r.time, nearMisses: r.nearMisses, bestCombo: r.bestCombo, endedAt: Date.now(), car: 'coupe', careerRuns: 1 }, Date.now());
+        if (chk.ok) resultsOk++; else firstDiff ||= `seed ${s} server refused: ${chk.reason}`;
+      }
+    }
+  }
+  ok(`game: ${seeds} seeded runs step-for-step identical to the browser game (traffic, scenery, steering, score, Ghost, crash)`, seedsSame === seeds, firstDiff);
+  ok(`game: the runs include real near misses (${nearTotal}) and Ghost uses (${ghostUses})`, nearTotal > 20 && ghostUses > 3, `${nearTotal} near, ${ghostUses} ghost`);
+  ok(`game: every crashed run's result is identical and accepted by the server's checkRun (${resultsOk}/${crashes})`, crashes > 0 && resultsOk === crashes, firstDiff);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
