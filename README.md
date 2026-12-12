@@ -7,6 +7,13 @@ HTML5 · CSS3 · vanilla JavaScript. No frameworks, no build step, no backend.
 
 - Live: <https://tamanitadiwa-coder.github.io/LongDrive/>
 
+## Mobile app (Android first, iOS second)
+
+The native app is a separate Expo / React Native / TypeScript project in [`mobile/`](mobile/README.md).
+The browser game here and its GitHub Pages deployment are unchanged by it. To try it on an Android phone:
+`cd mobile`, `npm install`, `npx expo start`, then scan the QR code with Expo Go. Game numbers stay in
+`js/config.js`; the app's copy is generated from it (`node tools/sync-mobile-config.mjs`).
+
 ## The game
 
 Three lanes, endless traffic. Swipe to change lanes, survive as long as you can.
