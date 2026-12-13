@@ -23,7 +23,11 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'assets', 'vehicles')
+# The browser game's art goes to assets/ at the defaults below. The mobile
+# app renders sharper copies into mobile/assets with, for example:
+#   LONGDRIVE_ART_ROOT=mobile/assets LONGDRIVE_PPM=150 LONGDRIVE_TT_PPM=120 python3 tools/render-vehicles.py
+ART_ROOT = os.path.abspath(os.environ.get('LONGDRIVE_ART_ROOT') or os.path.join(ROOT, 'assets'))
+OUT = os.path.join(ART_ROOT, 'vehicles')
 
 # ---------------------------------------------------------------- camera
 # The game draws ground length at ky px/m and width at pxPerM px/m; on the
@@ -45,7 +49,7 @@ def set_camera(elev_deg):
     HALF = SUN + V; HALF /= np.linalg.norm(HALF)
 
 
-PPM = 100      # output pixels per metre
+PPM = int(os.environ.get('LONGDRIVE_PPM', 100))      # output pixels per metre
 SS = 3         # supersampling
 SH_PPM = 24    # shadow pixels per metre
 
@@ -790,7 +794,8 @@ def render(name):
 
 # ---------------------------------------------------------------- garage turntable
 GARAGE = {'coupe': 'player', 'veloce': 'veloce', 'furia': 'furia', 'atlas': 'atlas', 'kestrel': 'kestrel'}
-TT_FRAMES, TT_COLS, TT_ELEV, TT_PPM, TT_SS = 24, 6, 14.0, 76, 2   # 24 views = one every 15°
+TT_FRAMES, TT_COLS, TT_ELEV, TT_PPM, TT_SS = 24, 6, 14.0, int(os.environ.get('LONGDRIVE_TT_PPM', 76)), 2   # 24 views = one every 15°
+TT_QUALITY = int(os.environ.get('LONGDRIVE_TT_QUALITY', 72))
 
 
 def rot_z(P, a):
@@ -875,8 +880,8 @@ def render_turntable(gid):
         atlas.paste(L0, (cx, cy)); atlas.paste(L1, (cx, cy + fh * rows)); atlas.paste(L2, (cx, cy + 2 * fh * rows))
         print(f'  {gid} frame {k + 1}/{TT_FRAMES}', end='\r', flush=True)
     os.makedirs(os.path.join(OUT, '..', 'garage'), exist_ok=True)
-    path = os.path.join(ROOT, 'assets', 'garage', f'{gid}.webp')
-    atlas.save(path, 'WEBP', quality=72, alpha_quality=80, method=6)
+    path = os.path.join(ART_ROOT, 'garage', f'{gid}.webp')
+    atlas.save(path, 'WEBP', quality=TT_QUALITY, alpha_quality=80, method=6)
     set_camera(49.0)
     return dict(file=f'{gid}.webp', frames=TT_FRAMES, cols=TT_COLS, rows=rows, fw=fw, fh=fh, ppm=TT_PPM,
                 ax=round(-bounds[0] * TT_PPM, 2), ay=round(bounds[3] * TT_PPM, 2), elev=TT_ELEV,
@@ -884,7 +889,7 @@ def render_turntable(gid):
 
 
 def main_garage(ids):
-    path = os.path.join(ROOT, 'assets', 'garage', 'garage.json')
+    path = os.path.join(ART_ROOT, 'garage', 'garage.json')
     meta = json.load(open(path)) if os.path.exists(path) else {}
     for gid in ids:
         meta[gid] = render_turntable(gid)

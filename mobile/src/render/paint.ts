@@ -2,7 +2,7 @@
 // clipped to the car's edges → clear coat), exactly like the browser game's
 // tintSprite() and garage prepare(). Pure Skia, so it is unit-tested with
 // the real Skia renderer (CanvasKit) in tests/paint.test.ts.
-import { BlendMode, FilterMode, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
+import { BlendMode, FilterMode, MipmapMode, Skia, TileMode, type SkImage } from '@shopify/react-native-skia';
 
 /**
  * One paint colour of one panel set. `base`, `coat` and `mask` are the
@@ -42,3 +42,25 @@ export function paintPanel(
   return surface.makeImageSnapshot();
 }
 
+/**
+ * Ghost aura: the car's silhouette filled ice blue and blurred into a soft
+ * glow around the body (drawn additively over the car while Ghost is on).
+ */
+export function makeAura(rec: { wM: number; hM: number; axM: number; ayM: number }, sprite: SkImage, color: string, padM: number) {
+  const ppm = 14;
+  const W = Math.max(2, Math.round((rec.wM + padM * 2) * ppm)), H = Math.max(2, Math.round((rec.hM + padM * 2) * ppm));
+  const shape = Skia.Surface.Make(W, H)!;
+  const c = shape.getCanvas();
+  c.drawImageRectOptions(sprite, Skia.XYWHRect(0, 0, sprite.width(), sprite.height()), Skia.XYWHRect(padM * ppm, padM * ppm, rec.wM * ppm, rec.hM * ppm), FilterMode.Linear, MipmapMode.Linear, null);
+  const fill = Skia.Paint();
+  fill.setColor(Skia.Color(color));
+  fill.setBlendMode(BlendMode.SrcIn);
+  c.drawRect(Skia.XYWHRect(0, 0, W, H), fill);
+  shape.flush();
+  const out = Skia.Surface.Make(W, H)!;
+  const blur = Skia.Paint();
+  blur.setImageFilter(Skia.ImageFilter.MakeBlur(ppm * 0.28, ppm * 0.28, TileMode.Decal, null));
+  out.getCanvas().drawImage(shape.makeImageSnapshot(), 0, 0, blur);
+  out.flush();
+  return { img: out.makeImageSnapshot(), wM: rec.wM + padM * 2, hM: rec.hM + padM * 2, axM: rec.axM + padM, ayM: rec.ayM + padM };
+}

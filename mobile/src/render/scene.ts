@@ -3,7 +3,7 @@
 // vehicle's ground shadow first, vehicles far → near with the player at its
 // depth, speed lines, haze and vignette, then the crash flash, the lime
 // near-miss glow and the Ice-blue Ghost glow. Same projection and constants.
-import { FilterMode, MipmapMode, BlendMode, PaintStyle, Skia, StrokeCap, TileMode, type SkCanvas, type SkImage, type SkPaint } from '@shopify/react-native-skia';
+import { BlurStyle, FilterMode, MipmapMode, BlendMode, PaintStyle, Skia, StrokeCap, TileMode, type SkCanvas, type SkImage, type SkPaint } from '@shopify/react-native-skia';
 import { CONFIG } from '../engine/config.generated';
 import type { Game } from '../engine/game';
 import type { Car } from '../engine/traffic';
@@ -41,6 +41,7 @@ export function createGameScene(g: Game): GameScene {
   const streak = Skia.Paint();
   const lines = Skia.Paint(); lines.setStyle(PaintStyle.Stroke); lines.setStrokeWidth(1.5); lines.setStrokeCap(StrokeCap.Butt); lines.setAntiAlias(true);
   const ring = Skia.Paint(); ring.setStyle(PaintStyle.Stroke); ring.setAntiAlias(true);
+  ring.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 2.2, true)); // a soft ring of light, not a drawn outline
   const fill = Skia.Paint(); fill.setAntiAlias(true);
   const linePath = Skia.PathBuilder.Make();
 
@@ -52,8 +53,8 @@ export function createGameScene(g: Game): GameScene {
       p.setShader(Skia.Shader.MakeLinearGradient({ x: x0, y: y0 }, { x: x1, y: y1 }, c.map((s) => Skia.Color(s)), null, TileMode.Clamp));
     lin(haze, 0, 0, 0, H * 0.22, ['rgba(8,9,10,0.55)', 'rgba(8,9,10,0)']);
     lin(vignette, 0, H * 0.84, 0, H, ['rgba(0,0,0,0)', 'rgba(0,0,0,0.42)']);
-    lin(limeL, 0, 0, W * 0.22, 0, ['rgba(198,255,0,1)', 'rgba(198,255,0,0)']);
-    lin(limeR, W, 0, W * 0.78, 0, ['rgba(198,255,0,1)', 'rgba(198,255,0,0)']);
+    lin(limeL, 0, 0, W * 0.12, 0, ['rgba(198,255,0,1)', 'rgba(198,255,0,0)']);
+    lin(limeR, W, 0, W * 0.88, 0, ['rgba(198,255,0,1)', 'rgba(198,255,0,0)']);
     lin(streak, 0, 0, 0, 1, ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0)']);
     // the browser's two-circle radial gradient (inner radius → outer radius)
     iceEdge.setShader(Skia.Shader.MakeTwoPointConicalGradient(
@@ -136,7 +137,7 @@ export function createGameScene(g: Game): GameScene {
         drawVehicle(canvas, body, g.latHist[k * 2] || lat, -k * 1.1, tilt, img);
       }
       img.setBlendMode(BlendMode.Plus); // 'lighter'
-      img.setAlphaf(0.4 + 0.12 * Math.sin(g.time * 10));
+      img.setAlphaf(0.55 + 0.15 * Math.sin(g.time * 10));
       drawVehicle(canvas, asPlaced(me.glow, me.glow.img), lat, 0, tilt, img);
       img.setBlendMode(BlendMode.SrcOver);
       const warning = gh.grace > 0 || gh.left < ghcfg.warnSec;
@@ -169,6 +170,60 @@ export function createGameScene(g: Game): GameScene {
         const len = (y1 - y0) * (0.5 + 0.25 * i) * (0.6 + 0.8 * (1 - f));
         canvas.drawRect(Skia.XYWHRect(xs - 0.6, y0 + (y1 - y0) * (0.15 * i) + (1 - f) * 40, 1.2, len), fill);
       }
+    }
+  }
+
+  // Crash: a warm bloom where the cars meet, short-lived sparks thrown out
+  // from it, and a light screen flash (the browser game uses a full white
+  // flash; the app keeps a fifth of it). Drawn from the crash's own clock
+  // and fixed hashes — no game randomness, no effect on play.
+  const SPARKS = 26;
+  const sparkPaths = [Skia.PathBuilder.Make(), Skia.PathBuilder.Make(), Skia.PathBuilder.Make()];
+  const sparkPaint = Skia.Paint();
+  sparkPaint.setStyle(PaintStyle.Stroke);
+  sparkPaint.setStrokeCap(StrokeCap.Round);
+  sparkPaint.setAntiAlias(true);
+  sparkPaint.setBlendMode(BlendMode.Plus);
+  const bloom = Skia.Paint();
+  bloom.setBlendMode(BlendMode.Screen);
+  const hash = (n: number, k: number) => {
+    let h = Math.imul(n * 374761393 + k * 668265263, 1274126177);
+    h ^= h >>> 13;
+    return ((Math.imul(h, 1103515245) >>> 0) % 10000) / 10000;
+  };
+  function drawImpact(canvas: SkCanvas, rDist: number, pLat: number) {
+    const f = g.flash;
+    fill.setColor(Skia.Color(`rgba(255,255,255,${f * 0.18})`));
+    canvas.drawRect(Skia.XYWHRect(0, 0, view.W, view.H), fill);
+    const car = g.crashCar;
+    const d = car ? Math.max(-2, Math.min(4, (car.z - rDist) / 2)) : 0;
+    const cx = view.x(car ? (car.lat + pLat) / 2 : pLat, d), cy = view.y(d);
+    const r = view.W * (0.34 + 0.3 * (1 - f));
+    bloom.setShader(Skia.Shader.MakeRadialGradient({ x: cx, y: cy }, r,
+      [Skia.Color('rgba(255,246,232,0.95)'), Skia.Color('rgba(169,223,255,0.35)'), Skia.Color('rgba(169,223,255,0)')], [0, 0.32, 1], TileMode.Clamp));
+    bloom.setAlphaf(Math.min(1, f * 1.1));
+    canvas.drawRect(Skia.XYWHRect(cx - r, cy - r, r * 2, r * 2), bloom);
+    const t = g.crashT;
+    const unit = view.pxPerM;
+    for (let i = 0; i < SPARKS; i++) {
+      const life = 0.28 + hash(i, 5) * 0.5;
+      if (t > life) continue;
+      const k = t / life;
+      // mostly sideways and forward from the contact, like metal scraping
+      const side = hash(i, 3) < 0.5 ? -1 : 1;
+      const ang = -Math.PI / 2 + side * (0.35 + hash(i, 1) * 1.05);
+      const v = unit * (3 + hash(i, 2) * 8);
+      const travel = v * t * (1 - k * 0.55);
+      const len = Math.max(1.2, v * 0.018 * (1 - k));
+      const x = cx + Math.cos(ang) * travel, y = cy + Math.sin(ang) * travel * 0.8;
+      const p = sparkPaths[Math.min(2, Math.floor(k * 3))];
+      p.moveTo(x, y);
+      p.lineTo(x - Math.cos(ang) * len, y - Math.sin(ang) * len * 0.8);
+    }
+    for (let b = 0; b < 3; b++) {
+      sparkPaint.setColor(Skia.Color(b === 0 ? 'rgba(255,236,196,0.9)' : b === 1 ? 'rgba(255,190,112,0.65)' : 'rgba(255,150,72,0.35)'));
+      sparkPaint.setStrokeWidth(b === 0 ? 1.4 : 1.1);
+      canvas.drawPath(sparkPaths[b].detach(), sparkPaint);
     }
   }
 
@@ -225,14 +280,12 @@ export function createGameScene(g: Game): GameScene {
     canvas.drawRect(Skia.XYWHRect(0, view.H * 0.84, view.W, view.H * 0.16), vignette);
     canvas.restore();
 
-    if (g.flash > 0) {
-      fill.setColor(Skia.Color(`rgba(255,255,255,${g.flash * 0.5})`));
-      canvas.drawRect(Skia.XYWHRect(0, 0, view.W, view.H), fill);
-    }
+    if (g.crashCar && (g.mode === 'crash' || g.mode === 'over') && g.crashT < 0.8) drawImpact(canvas, rDist, pLat);
     if (g.nearFlash > 0) {
+      // a narrow edge light on the side of the miss (lime is the near-miss accent)
       const p = g.nearSide < 0 ? limeL : limeR;
-      p.setAlphaf(g.nearFlash * g.nearFlash * 0.2);
-      canvas.drawRect(Skia.XYWHRect(g.nearSide < 0 ? 0 : view.W * 0.78, 0, view.W * 0.22, view.H), p);
+      p.setAlphaf(g.nearFlash * g.nearFlash * 0.16);
+      canvas.drawRect(Skia.XYWHRect(g.nearSide < 0 ? 0 : view.W * 0.88, 0, view.W * 0.12, view.H), p);
     }
     const gb = g.ghost.burst;
     if (gb > 0) {

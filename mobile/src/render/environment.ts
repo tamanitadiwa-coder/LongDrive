@@ -2,18 +2,24 @@
 // ground texture, surf and waves, guard rails and posts, bridge lamps,
 // scenery shadows and objects. Port of the drawing half of
 // js/game/environment.js (same colours, bands and hashes).
-import { FilterMode, MipmapMode, BlendMode, Skia, type SkCanvas, type SkImage, type SkPaint, type SkPathBuilder } from '@shopify/react-native-skia';
+import { ClipOp, FilterMode, MipmapMode, BlendMode, Skia, type SkCanvas, type SkImage, type SkPaint, type SkPathBuilder } from '@shopify/react-native-skia';
 import { hash01 } from '../engine/rng';
 import { SEA, SEA_DEEP, type Environment } from '../engine/environment';
 import type { View } from '../engine/view';
 import { SCENERY_SVG } from './scenery.generated';
+import { terrainShader } from './terrain';
 
 const BAND = 7;
 
 export interface SceneryArt { img: SkImage; shadow: SkImage }
 
-/** Rasterises the roadside SVGs once (256 px for palms/trees, 160 px otherwise, 40 px silhouettes), like the browser game. */
-export function prepareScenery(): Record<string, SceneryArt> {
+/**
+ * Rasterises the roadside SVGs once. The browser game uses 256 px (palms,
+ * trees) and 160 px (rocks, bushes); the app sizes them for the phone's
+ * screen — the largest object at `res` pixels per metre, 256–768 px — so
+ * palms stay sharp on high-density screens. Silhouettes for shadows: 64 px.
+ */
+export function prepareScenery(res = 100): Record<string, SceneryArt> {
   const out: Record<string, SceneryArt> = {};
   for (const [name, text] of Object.entries(SCENERY_SVG)) {
     // Scenery is decoration: art that fails to load is left out (as in the
@@ -21,18 +27,20 @@ export function prepareScenery(): Record<string, SceneryArt> {
     let svg = null;
     try { svg = Skia.SVG.MakeFromString(text); } catch (_) { svg = null; }
     if (!svg) continue;
-    const size = name.startsWith('palm') || name.startsWith('tree') ? 256 : 160;
+    const tall = name.startsWith('palm') || name.startsWith('tree');
+    const size = Math.round(Math.max(tall ? 256 : 160, Math.min(tall ? 768 : 512, (tall ? 10.5 : 7) * res)));
+    const S = 64;
     const s1 = Skia.Surface.Make(size, size);
-    const s2 = Skia.Surface.Make(40, 40);
+    const s2 = Skia.Surface.Make(S, S);
     if (!s1 || !s2) continue;
     s1.getCanvas().drawSvg(svg, size, size);
     s1.flush();
     const c2 = s2.getCanvas();
-    c2.drawSvg(svg, 40, 40);
+    c2.drawSvg(svg, S, S);
     const black = Skia.Paint();
     black.setColor(Skia.Color('#000'));
     black.setBlendMode(BlendMode.SrcIn);
-    c2.drawRect(Skia.XYWHRect(0, 0, 40, 40), black);
+    c2.drawRect(Skia.XYWHRect(0, 0, S, S), black);
     s2.flush();
     out[name] = { img: s1.makeImageSnapshot(), shadow: s2.makeImageSnapshot() };
   }
@@ -55,11 +63,13 @@ export interface EnvironmentRenderer {
 
 export function createEnvironmentRenderer(view: View, env: Environment, art: Record<string, SceneryArt>): EnvironmentRenderer {
   const path: SkPathBuilder = Skia.PathBuilder.Make();
+  const land: SkPathBuilder = Skia.PathBuilder.Make();
+  const ground = Skia.Paint();
+  ground.setAntiAlias(true);
   const colour = Skia.Paint();
   colour.setAntiAlias(true);
   const pSea = solid(`rgb(${SEA[0]},${SEA[1]},${SEA[2]})`);
   const pDeep = solid(`rgb(${SEA_DEEP[0]},${SEA_DEEP[1]},${SEA_DEEP[2]})`);
-  const pTex = [solid('rgba(255,255,255,0.05)'), solid('rgba(0,0,0,0.16)')];
   const pSurf = solid('rgba(235,245,245,0.16)');
   const pConcrete = solid('#7d8186'), pConcreteTop = solid('#a7abb0');
   const pRailShadow = solid('rgba(0,0,0,0.28)'), pRail = solid('#b4b8bd');
@@ -110,7 +120,9 @@ export function createEnvironmentRenderer(view: View, env: Environment, art: Rec
         const landEnd = Math.min(rail + shore, FAR);
         colour.setColor(Skia.Color(`rgb(${lr | 0},${lg | 0},${lb | 0})`));
         quad(side * (view.roadHalf - 0.2), side * landEnd, dA, dB);
-        flush(canvas, colour);
+        const q = path.detach();
+        land.addPath(q);
+        canvas.drawPath(q, colour);
         if (landEnd < FAR) {
           quad(side * landEnd, side * (landEnd + 9), dA, dB);
           flush(canvas, pSea);
@@ -119,23 +131,16 @@ export function createEnvironmentRenderer(view: View, env: Environment, art: Rec
         }
       }
     }
-    for (let tone = 0; tone < 2; tone++) {
-      const t0 = Math.floor((dist + d0) / 3);
-      const t1 = Math.ceil((dist + d1) / 3);
-      for (let i = t0; i <= t1; i++) {
-        for (let side = -1; side <= 1; side += 2) {
-          const h = hash01(i, side * 5 + tone * 17 + 101);
-          if (h > 0.7) continue;
-          const z = i * 3 - dist;
-          const lat = env.railLat() + 1 + hash01(i, side + tone * 9 + 77) * 26;
-          const w = 1.5 + h * 5;
-          const b = env.blendAt(i * 3);
-          const cs = side < 0 ? b.cur.left : b.cur.right;
-          if (lat > env.railLat() + cs.shore) continue;
-          quad(side * lat, side * (lat + w), z, z + 1.2 + h * 3);
-        }
-      }
-      flush(canvas, pTex[tone]);
+    // Ground detail, in perspective, on the land only (the app's replacement for
+    // the browser game's rectangular tone patches).
+    const shader = terrainShader(view, dist);
+    const landPath = land.detach();
+    if (shader) {
+      ground.setShader(shader);
+      canvas.save();
+      canvas.clipPath(landPath, ClipOp.Intersect, true);
+      canvas.drawRect(Skia.XYWHRect(0, Math.max(0, view.y(d1)), view.W, view.H), ground);
+      canvas.restore();
     }
     const W0 = Math.floor((dist + d0) / 4);
     const W1 = Math.ceil((dist + d1) / 4);
@@ -180,7 +185,8 @@ export function createEnvironmentRenderer(view: View, env: Environment, art: Rec
       const fy = squash(d);
       const x = view.W * 0.5 + lat * view.pxPerM * p;
       const y = view.y(d);
-      canvas.drawImageRectOptions(a.shadow, Skia.XYWHRect(0, 0, 40, 40), Skia.XYWHRect(x - sz / 2, y - (sz * fy) / 2, sz, sz * fy), FilterMode.Linear, MipmapMode.None, shadowPaint); // smoothed like the browser canvas
+      const n = a.shadow.width();
+      canvas.drawImageRectOptions(a.shadow, Skia.XYWHRect(0, 0, n, n), Skia.XYWHRect(x - sz / 2, y - (sz * fy) / 2, sz, sz * fy), FilterMode.Linear, MipmapMode.None, shadowPaint); // smoothed like the browser canvas
     }
   }
 

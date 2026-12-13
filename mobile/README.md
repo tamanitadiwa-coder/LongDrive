@@ -4,7 +4,7 @@ The native LongDrive app: Expo SDK 58 · React Native 0.88 · TypeScript · Reac
 It lives only in `mobile/`. The browser game (repository root, GitHub Pages) and the
 Cloudflare Worker are separate and unchanged by anything in this folder.
 
-**Device testing: see [TESTING-ANDROID.md](TESTING-ANDROID.md)** (Expo Go, an installable APK, what to try, what to report, and the known performance risks).
+**Graphics: every screen and scene is reviewed against [VISUAL-QUALITY.md](VISUAL-QUALITY.md).** **Device testing: see [TESTING-ANDROID.md](TESTING-ANDROID.md)** (Expo Go, an installable APK, what to try, what to report, and the known performance risks).
 
 ## Run it on your Android phone (Expo Go)
 
@@ -90,7 +90,8 @@ mobile/
   src/persistence/         save (AsyncStorage, schema 4, checksum + backup)
   src/net/                 client for the existing Worker
   src/ui/                  theme, opening, wordmark, shared controls
-  assets/                  copies of the browser game's car art + Saira fonts (OFL), app icons
+  assets/                  car and showroom art re-rendered sharper for phones (tools/render-vehicles.py,
+                           150 / 120 px per metre), Saira fonts (OFL), app icons
   tests/                   Jest (real Skia renderer via CanvasKit)
 ```
 

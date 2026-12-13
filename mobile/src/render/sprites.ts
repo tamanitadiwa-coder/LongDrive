@@ -57,19 +57,21 @@ export interface TurntableMeta {
   frames: number; cols: number; rows: number; fw: number; fh: number; ppm: number; ax: number; ay: number;
 }
 
+async function decode(mod: number): Promise<SkImage> {
+  const asset = Asset.fromModule(mod);
+  await asset.downloadAsync();
+  const data = await Skia.Data.fromURI(asset.localUri ?? asset.uri);
+  const img = Skia.Image.MakeImageFromEncoded(data);
+  if (!img) throw new Error('Could not decode ' + asset.name);
+  return img;
+}
+
 const decoded = new Map<number, Promise<SkImage>>();
-/** Decodes a bundled image (require id) into a Skia image, once. */
+/** Decodes a bundled image (require id) into a Skia image, once (small sheets, reused all game). */
 export function loadImage(mod: number): Promise<SkImage> {
   let p = decoded.get(mod);
   if (!p) {
-    p = (async () => {
-      const asset = Asset.fromModule(mod);
-      await asset.downloadAsync();
-      const data = await Skia.Data.fromURI(asset.localUri ?? asset.uri);
-      const img = Skia.Image.MakeImageFromEncoded(data);
-      if (!img) throw new Error('Could not decode ' + asset.name);
-      return img;
-    })();
+    p = decode(mod);
     p.catch(() => decoded.delete(mod));
     decoded.set(mod, p);
   }
@@ -91,16 +93,37 @@ export async function carSprite(type: VehicleType, hex: string, res: number): Pr
   return { image, shadow, meta: m };
 }
 
+export interface Turntable { frames: SkImage[]; meta: TurntableMeta }
+// The showroom sheets are large (24 views × 3 layers at 120 px per metre, about
+// 50 MB once decoded), so a sheet is decoded, painted and released at once;
+// only the painted views of the last few looks are kept.
+const painted = new Map<string, Promise<Turntable>>();
+const KEEP = 3;
+
 /** The garage turntable for one car: every view in one paint (panels stacked vertically). */
-export async function turntable(id: keyof typeof GARAGE_SHEETS, hex: string, locked: boolean): Promise<{ frames: SkImage[]; meta: TurntableMeta }> {
-  const g = GARAGE_META[id];
-  const sheet = await loadImage(GARAGE_SHEETS[id]);
-  const L = g.fh * g.rows;
-  const frames: SkImage[] = [];
-  for (let k = 0; k < g.frames; k++) {
-    const sx = (k % g.cols) * g.fw, sy = Math.floor(k / g.cols) * g.fh;
-    const f = paintPanel(sheet, g.fw, g.fh, [sx, sy], [sx, sy + L], [sx, sy + 2 * L], hex, g.fw, g.fh, locked ? 0.72 : 0);
-    if (f) frames.push(f);
+export function turntable(id: keyof typeof GARAGE_SHEETS, hex: string, locked: boolean): Promise<Turntable> {
+  const key = `${id}|${hex}|${locked ? 1 : 0}`;
+  const hit = painted.get(key);
+  if (hit) {
+    painted.delete(key);
+    painted.set(key, hit); // most recently used last
+    return hit;
   }
-  return { frames, meta: g };
+  const job = (async () => {
+    const g = GARAGE_META[id];
+    const sheet = await decode(GARAGE_SHEETS[id]);
+    const L = g.fh * g.rows;
+    const frames: SkImage[] = [];
+    for (let k = 0; k < g.frames; k++) {
+      const sx = (k % g.cols) * g.fw, sy = Math.floor(k / g.cols) * g.fh;
+      const f = paintPanel(sheet, g.fw, g.fh, [sx, sy], [sx, sy + L], [sx, sy + 2 * L], hex, g.fw, g.fh, locked ? 0.72 : 0);
+      if (f) frames.push(f);
+    }
+    sheet.dispose?.();
+    return { frames, meta: g };
+  })();
+  job.catch(() => painted.delete(key));
+  painted.set(key, job);
+  while (painted.size > KEEP) painted.delete(painted.keys().next().value as string);
+  return job;
 }

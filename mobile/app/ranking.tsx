@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getLeaderboard, type Board, ApiError } from '../src/net/api';
 import { carById } from '../src/garage/catalog';
 import { haptics } from '../src/haptics';
-import { ScreenHeader } from '../src/ui/controls';
+import { MenuButton, ScreenHeader } from '../src/ui/controls';
 import { caps, colors, fonts } from '../src/ui/theme';
 
 const SNAPSHOT = 'longdrive.boardCache';
@@ -49,8 +49,8 @@ export default function Ranking() {
   const board = state.kind === 'loading' ? null : state.board;
   let sub = '';
   if (state.kind === 'live') sub = `${state.board.total} ${state.board.total === 1 ? 'driver' : 'drivers'} · best single run`;
-  else if (state.kind === 'offline') sub = board ? `Offline · saved list from ${fmtTime(board.at)}` : 'Offline · connect to see the world ranking';
-  else if (state.kind === 'error') sub = board ? `Ranking unavailable · saved list from ${fmtTime(board.at)}` : 'Ranking unavailable right now · try again later';
+  else if (state.kind === 'offline') sub = board ? `Offline · saved list from ${fmtTime(board.at)}` : '';
+  else if (state.kind === 'error') sub = board ? `Ranking unavailable · saved list from ${fmtTime(board.at)}` : '';
 
   return (
     <View style={styles.root}>
@@ -66,15 +66,25 @@ export default function Ranking() {
             <View style={styles.headBlock}>
               <Text style={styles.sub}>{sub}</Text>
               <Text style={styles.me}>Your position appears here once you sign in with your name and PIN in this app.</Text>
-              <View style={styles.cols}>
+              {!!board?.rows.length && <View style={styles.cols}>
                 <Text style={[styles.colLabel, { width: 42 }]}>#</Text>
                 <Text style={[styles.colLabel, { flex: 1 }]}>Driver</Text>
                 <Text style={[styles.colLabel, { width: 74, textAlign: 'right' }]}>Distance</Text>
                 <Text style={[styles.colLabel, { width: 70, textAlign: 'right' }]}>Score</Text>
-              </View>
+              </View>}
             </View>
           }
-          ListEmptyComponent={state.kind === 'live' ? <Text style={styles.empty}>No ranked runs yet. The first run sets the world record.</Text> : undefined}
+          ListEmptyComponent={
+            state.kind === 'live' ? (
+              <Text style={styles.empty}>No ranked runs yet. The first run sets the world record.</Text>
+            ) : (
+              <View style={styles.emptyBlock}>
+                <Text style={styles.emptyTitle}>{state.kind === 'offline' ? 'No connection' : 'Ranking unavailable'}</Text>
+                <Text style={styles.emptyText}>{state.kind === 'offline' ? 'The world ranking appears here when your phone is online.' : 'The ranking service did not answer. Your runs on this phone are safe.'}</Text>
+                <MenuButton label="Try again" onPress={() => void load()} style={{ marginTop: 22, alignSelf: 'stretch' }} />
+              </View>
+            )
+          }
           renderItem={({ item: r }) => (
             <View style={styles.row}>
               <Text style={[styles.rank, r.rank <= 3 && { color: colors.ice }]}>{r.rank}</Text>
@@ -108,5 +118,8 @@ const styles = StyleSheet.create({
   dist: { width: 74, textAlign: 'right', fontFamily: fonts.display, fontSize: 15, color: colors.white },
   unit: { fontSize: 11, color: colors.silver },
   score: { width: 70, textAlign: 'right', fontFamily: fonts.display, fontSize: 13, color: colors.silver },
+  emptyBlock: { alignItems: 'center', marginTop: 64, paddingHorizontal: 12 },
+  emptyTitle: { fontFamily: fonts.wordmark, fontSize: 24, color: colors.white },
+  emptyText: { fontFamily: fonts.display, fontSize: 13, color: colors.dim, textAlign: 'center', marginTop: 8, lineHeight: 19 },
   empty: { fontFamily: fonts.display, fontSize: 13, color: colors.dim, textAlign: 'center', marginTop: 40 },
 });

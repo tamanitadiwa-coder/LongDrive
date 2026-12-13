@@ -1,10 +1,10 @@
 // LongDrive — prepares every sprite the game draws, once: traffic in all
 // its paints, the player's car in its paint with its Ghost aura, and the
 // roadside art. Same recipes and resolutions as js/game/assets.js.
-import { BlendMode, FilterMode, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
+import type { SkImage } from '@shopify/react-native-skia';
 import { PAINT } from '../engine/config.generated';
 import { trafficColors } from '../engine/game';
-import { paintPanel } from './paint';
+import { makeAura, paintPanel } from './paint';
 import { loadImage, VEHICLE_META, VEHICLE_SHADOWS, VEHICLE_SHEETS, type VehicleMeta, type VehicleType } from './sprites';
 import { prepareScenery, type SceneryArt } from './environment';
 
@@ -28,21 +28,6 @@ const recOf = (m: VehicleMeta, shadow: SkImage): Omit<SpriteRec, 'sprites'> => (
   shadow: { img: shadow, wM: m.shadow.w / m.shadow.ppm, hM: m.shadow.h / m.shadow.ppm, axM: m.shadow.ax / m.shadow.ppm, ayM: m.shadow.ay / m.shadow.ppm },
 });
 
-/** Ghost aura: the car's own silhouette drawn small, filled ice blue (it blurs when scaled up). */
-function makeAura(rec: Omit<SpriteRec, 'sprites'>, sprite: SkImage, color: string, padM: number) {
-  const ppm = 6;
-  const W = Math.max(2, Math.round((rec.wM + padM * 2) * ppm)), H = Math.max(2, Math.round((rec.hM + padM * 2) * ppm));
-  const s = Skia.Surface.Make(W, H)!;
-  const c = s.getCanvas();
-  c.drawImageRectOptions(sprite, Skia.XYWHRect(0, 0, sprite.width(), sprite.height()), Skia.XYWHRect(padM * ppm, padM * ppm, rec.wM * ppm, rec.hM * ppm), FilterMode.Linear, MipmapMode.Linear, null);
-  const fill = Skia.Paint();
-  fill.setColor(Skia.Color(color));
-  fill.setBlendMode(BlendMode.SrcIn);
-  c.drawRect(Skia.XYWHRect(0, 0, W, H), fill);
-  s.flush();
-  return { img: s.makeImageSnapshot(), wM: rec.wM + padM * 2, hM: rec.hM + padM * 2, axM: rec.axM + padM, ayM: rec.ayM + padM };
-}
-
 let artCache: { res: number; art: Promise<GameArt> } | null = null;
 /** Traffic and scenery, built once per resolution. */
 export function gameArt(res: number): Promise<GameArt> {
@@ -61,7 +46,7 @@ export function gameArt(res: number): Promise<GameArt> {
       }
       traffic[type] = { ...base, sprites };
     }
-    return { traffic, scenery: prepareScenery(), res };
+    return { traffic, scenery: prepareScenery(res), res };
   })();
   artCache = { res, art };
   art.catch(() => { artCache = null; });

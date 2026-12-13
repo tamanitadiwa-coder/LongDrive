@@ -12,6 +12,7 @@ import { useSave } from '../src/persistence/SaveProvider';
 import { selectedLook, km } from '../src/garage/catalog';
 import { MenuButton, Label } from '../src/ui/controls';
 import { Wordmark } from '../src/ui/Wordmark';
+import { Scrim } from '../src/ui/Scrim';
 import { caps, colors, fonts } from '../src/ui/theme';
 
 export default function Menu() {
@@ -19,7 +20,9 @@ export default function Menu() {
   const insets = useSafeAreaInsets();
   const { data } = useSave();
   const look = selectedLook(data);
-  const game = useMemo(() => createGame(), []);
+  // Menu framing: the car sits mid-screen between the title and the buttons
+  // (the game screen keeps the browser game's camera).
+  const game = useMemo(() => createGame({ playerY: 0.52, horizonY: -0.585 }) /* same perspective, shifted up */, []);
   const onReady = useCallback(() => { if (!game.built) game.attract(7); }, [game]);
   const best = data?.best ?? 0;
   const bestKm = data?.records.bestDistance ?? 0;
@@ -27,8 +30,7 @@ export default function Menu() {
   return (
     <View style={styles.root}>
       <GameCanvas game={game} lanes={null} carId={look.car.id} paintHex={look.hex} onReady={onReady} />
-      <View style={styles.shadeTop} pointerEvents="none" />
-      <View style={styles.shadeBottom} pointerEvents="none" />
+      <Scrim stops={[[0, 0.82], [0.2, 0.5], [0.34, 0], [0.56, 0], [0.7, 0.62], [1, 0.9]]} />
       <View style={[styles.top, { paddingTop: insets.top + 56 }]} pointerEvents="none">
         <Wordmark size={50} />
       </View>
@@ -61,8 +63,6 @@ export default function Menu() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.black },
-  shadeTop: { position: 'absolute', left: 0, right: 0, top: 0, height: '30%', backgroundColor: 'rgba(0,0,0,0.5)' },
-  shadeBottom: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '46%', backgroundColor: 'rgba(0,0,0,0.62)' },
   top: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   bottom: { position: 'absolute', left: 24, right: 24, bottom: 0, gap: 12 },
   stats: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },

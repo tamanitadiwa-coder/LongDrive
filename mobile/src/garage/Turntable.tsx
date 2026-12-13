@@ -18,7 +18,7 @@ export function Turntable({ carId, hex, locked }: { carId: keyof typeof GARAGE_S
 
   useEffect(() => {
     let live = true;
-    setArt(null);
+    // keep showing the current car until the new look is painted (no blank flash)
     turntable(carId, hex, locked).then((a) => { if (live) setArt(a); }).catch(() => {});
     return () => { live = false; };
   }, [carId, hex, locked]);
@@ -85,8 +85,19 @@ export function Turntable({ carId, hex, locked }: { carId: keyof typeof GARAGE_S
     const y = H * 0.62 - g.ay * scale;
     const gy = y + g.ay * scale;
     const img = art.frames[frame];
+    const horizon = gy - dh * 0.42;
     body = (
       <>
+        {/* showroom: a midnight floor fading to black, and a soft overhead light */}
+        <Rect x={0} y={horizon} width={W} height={H - horizon}>
+          <LinearGradient start={vec(0, horizon)} end={vec(0, H)} colors={['rgba(8,13,24,0)', 'rgba(8,13,24,0.95)', 'rgba(0,0,0,1)']} positions={[0, 0.45, 1]} />
+        </Rect>
+        <Rect x={0} y={horizon - 0.5} width={W} height={1}>
+          <LinearGradient start={vec(0, 0)} end={vec(W, 0)} colors={['rgba(169,223,255,0)', 'rgba(169,223,255,0.16)', 'rgba(169,223,255,0)']} />
+        </Rect>
+        <Rect x={0} y={0} width={W} height={H}>
+          <RadialGradient c={vec(W / 2, y + dh * 0.4)} r={dw * 0.7} colors={['rgba(169,223,255,0.05)', 'rgba(169,223,255,0)']} />
+        </Rect>
         {/* soft pool of light under the car, ice at the centre */}
         <Oval x={W / 2 - dw * 0.62} y={gy - dw * 0.124} width={dw * 1.24} height={dw * 0.248}>
           <RadialGradient c={vec(W / 2, gy)} r={dw * 0.62} colors={['rgba(111,227,255,0.13)', 'rgba(29,45,85,0.16)', 'rgba(0,0,0,0)']} positions={[0, 0.45, 1]} />

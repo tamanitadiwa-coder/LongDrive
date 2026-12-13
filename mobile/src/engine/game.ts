@@ -65,8 +65,9 @@ export interface Game {
   update(dt: number, lanes: LaneSource | null): void;
 }
 
-export function createGame(): Game {
-  const vcfg = CONFIG.view;
+/** `view` overrides only change the camera framing (the menu shows the car higher); play uses the browser game's view. */
+export function createGame(framing: Partial<Record<keyof typeof CONFIG.view, number>> = {}): Game {
+  const vcfg = { ...CONFIG.view, ...framing };
   const pcfg = CONFIG.player;
   const ghcfg = CONFIG.ghost;
   const NM = CONFIG.nearMiss;

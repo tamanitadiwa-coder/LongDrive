@@ -34,8 +34,9 @@ export function GameCanvas({ game, lanes, carId, paintHex, paused = false, onRea
   const live = useRef({ paused, lanes, onFrame });
   live.current = { paused, lanes, onFrame };
 
-  // sprites at the browser game's resolution rule: on-screen pixels per metre × 1.15, 40–100
-  const res = size ? Math.round(Math.max(40, Math.min(100, ((CONFIG.view.laneScreen * size.w) / CONFIG.view.laneWidth) * PixelRatio.get() * 1.15))) : 0;
+  // sprites at the browser game's resolution rule (on-screen pixels per metre × 1.15),
+  // up to 150: the app's car art is rendered at 150 px per metre, so sharp phones get sharp cars
+  const res = size ? Math.round(Math.max(40, Math.min(150, ((CONFIG.view.laneScreen * size.w) / CONFIG.view.laneWidth) * PixelRatio.get() * 1.15))) : 0;
 
   useEffect(() => {
     if (!res) return;
