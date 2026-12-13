@@ -9,6 +9,7 @@ import { useSave } from '../src/persistence/SaveProvider';
 import { haptics, setHapticsEnabled } from '../src/haptics';
 import { Label, ScreenHeader } from '../src/ui/controls';
 import { colors, fonts } from '../src/ui/theme';
+import { PERF_METER_AVAILABLE } from '../src/ui/PerfMeter';
 
 const BROWSER_GAME = 'https://tamanitadiwa-coder.github.io/LongDrive/';
 
@@ -37,6 +38,24 @@ export default function Settings() {
             thumbColor={colors.white}
           />
         </View>
+
+        {PERF_METER_AVAILABLE && (
+          <>
+            <Label style={styles.section}>Device testing</Label>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowTitle}>Frame rate meter</Text>
+                <Text style={styles.rowNote}>Shows frames per second and frame time during play. Test builds only.</Text>
+              </View>
+              <Switch
+                value={data.settings.perfMeter}
+                onValueChange={(on) => update((d) => { d.settings.perfMeter = on; })}
+                trackColor={{ false: '#1a2233', true: colors.cyan }}
+                thumbColor={colors.white}
+              />
+            </View>
+          </>
+        )}
 
         <Label style={styles.section}>Controls</Label>
         <Text style={styles.body}>Swipe left or right anywhere on the road to change lane. One swipe, one lane.</Text>

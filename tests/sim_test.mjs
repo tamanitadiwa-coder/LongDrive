@@ -248,8 +248,13 @@ function encounter(g, c, maxSec = 12) {
   const GH = CONFIG.ghost;
   const none = { take: () => null };
   const q = []; const lanes = { take: () => q.shift() || null };
-  const quiet = (seed, cap) => {
+  // Every run starts with CONFIG.ghost.startCharges (1). Most checks below
+  // test EARNING from empty storage, so by default the helper empties it
+  // first (without using it, so the requirement stays at 3);
+  // `empty = false` keeps the real start-of-run state.
+  const quiet = (seed, cap, empty = true) => {
     const g = newGame(); g.setGhostCapacity(cap); g.startRun(seed);
+    if (empty) g.ghost.charges = 0;
     g.traffic.update = ((orig) => (dt, dist, rt, lvl, sa, pl) => orig(dt, dist, rt, lvl, sa, pl, false))(g.traffic.update);
     g.events = []; g.hooks.ghost = (e) => g.events.push(e);
     g.nm = 0; g.hooks.nearMiss = () => g.nm++;
@@ -268,8 +273,21 @@ function encounter(g, c, maxSec = 12) {
 
   // Start of run
   for (const cap of [1, 2, 3]) {
-    const g = quiet(30 + cap, cap);
-    check(`ghost: new run (storage ${cap}) starts with 0 charges and 0/3 energy`, st(g).join() === '0,0' && g.ghost.capacity === cap);
+    const g = quiet(30 + cap, cap, false);
+    check(`ghost: new run (storage ${cap}) starts with ONE charge and 0/3 energy`, st(g).join() === '1,0' && g.ghost.capacity === cap && GH.startCharges === 1, st(g).join());
+  }
+  {
+    const g = quiet(34, 1, false);
+    check('ghost: the starting charge can be used at once', g.activateGhost() === true && g.ghost.charges === 0 && g.ghost.used === 1);
+    check('ghost: using the starting charge raises the next requirement to 4', g.ghost.need === 4 && g.ghost.energy === 0);
+    g.startRun(35);
+    check('ghost: the next run starts with one charge again, requirement back to 3', st(g).join() === '1,0' && g.ghost.need === 3 && g.ghost.used === 0);
+    const g2 = quiet(36, 1, false);
+    for (let k = 0; k < 3; k++) nearMiss(g2);
+    check('ghost: with storage 1 holding the starting charge, 3 near misses store nothing (no overflow)', st(g2).join() === '1,0' && g2.ghost.wasted === 1 && g2.ghost.earned === 0);
+    const g3 = quiet(37, 2, false);
+    for (let k = 0; k < 3; k++) nearMiss(g3);
+    check('ghost: storage 2 = the starting charge + one earned with 3 near misses', st(g3).join() === '2,0' && g3.ghost.earned === 1);
   }
   // The fixed 1/3 → 2/3 → 3/3 cycle
   {
@@ -329,7 +347,7 @@ function encounter(g, c, maxSec = 12) {
     check('requirement: 1st Ghost 3, 2nd 4, 3rd 5, 4th 6 genuine near misses', seq.join(' ') === '3:3 4:4 5:5 6:6', seq.join(' '));
     check('requirement: after each charge the meter resets to 0/next', g.ghost.energy === 0 && g.ghost.need === 6 && g.ghost.used === 3);
     g.startRun(61);
-    check('requirement: a new run starts again at 3', g.ghost.need === 3 && st(g).join() === '0,0');
+    check('requirement: a new run starts again at 3 (with its one starting charge)', g.ghost.need === 3 && st(g).join() === '1,0');
   }
   {
     // Earning without using never raises the requirement (storage 3)
@@ -347,7 +365,7 @@ function encounter(g, c, maxSec = 12) {
     g.activateGhost(); while (g.ghost.active) g.update(1 / 60, none);
     check('energy (1/3) is kept while using a charge', st(g).join() === '0,1');
     g.startRun(45);
-    check('new run: charges and energy reset to 0 (nothing carried over)', st(g).join() === '0,0');
+    check('new run: energy resets to 0 and charges to the single starting charge (nothing carried over)', st(g).join() === '1,0');
   }
   // Collisions never reward
   {

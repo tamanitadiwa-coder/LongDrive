@@ -1,0 +1,15 @@
+{
+  "cli": { "version": ">= 18.0.0", "appVersionSource": "local" },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "android": { "buildType": "apk" },
+      "env": { "LONGDRIVE_STORE_BUILD": "0" }
+    },
+    "production": {
+      "android": { "buildType": "app-bundle" },
+      "env": { "LONGDRIVE_STORE_BUILD": "1" }
+    }
+  },
+  "submit": { "production": {} }
+}

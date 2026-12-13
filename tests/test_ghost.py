@@ -52,8 +52,10 @@ async def main():
         # ---------- start of run ----------
         await page.keyboard.press('Space'); await page.wait_for_timeout(200)
         await ev('LongDrive.game.trafficEnabled = false; LongDrive.game.traffic.cars.length = 0')
-        check('new run: GHOST 0/1, energy 0/3, button shown empty', await gh() == [0, 1, 0, False] and await label() == 'GHOST 0/1'
-              and await pips() == 0 and await ev("document.getElementById('hud-ghost-wrap').dataset.state") == 'empty', await label())
+        check('new run: GHOST 1/1 (one starting charge), energy 0/3, button shown ready', await gh() == [1, 1, 0, False] and await label() == 'GHOST 1/1'
+              and await pips() == 0 and await ev("document.getElementById('hud-ghost-wrap').dataset.state") == 'ready', await label())
+        # the checks below test EARNING from empty storage: empty it without using it (requirement stays 3)
+        await ev('LongDrive.game.ghost.charges = 0'); await page.wait_for_timeout(80)
         await tap_ghost(); await page.keyboard.press('ShiftLeft'); await ev('__set(4, true)'); await page.wait_for_timeout(80); await ev('__set(4, false)')
         check('no charge: button, Shift and L1 do nothing', await gh() == [0, 1, 0, False])
         bx = await page.locator('#hud-ghost').bounding_box()
@@ -120,7 +122,7 @@ async def main():
         await page.keyboard.press('ShiftLeft'); await page.wait_for_timeout(80)
         check('game over: Shift does nothing', not await ev('LongDrive.game.ghost.active'))
         await page.click('#btn-restart'); await page.wait_for_timeout(200)
-        check('restart: charges and energy reset to 0 (no automatic refill)', (await gh())[0] == 0 and (await gh())[2] == 0)
+        check('restart: back to the one starting charge, energy 0 (nothing carried over)', (await gh())[0] == 1 and (await gh())[2] == 0)
         check('no JavaScript errors', not errs, '; '.join(errs))
         await ctx.close()
 
@@ -150,15 +152,15 @@ async def main():
         check('career score adds the finished run', car['score'] == 9950 + r['score'], f"{car['score']} = 9950 + {r['score']}")
         check('crossing 10,000 → storage 2, notice "GHOST STORAGE UPGRADED · 2"', car['ghostCapacity'] == 2 and r['unlocked']
               and (await ev("document.getElementById('over-unlock').textContent")).endswith('GHOST STORAGE UPGRADED · 2'), str([car['ghostCapacity'], r['unlocked']]) + ' ' + await ev("document.getElementById('over-unlock').textContent"))
-        check('unlocking storage does NOT award a charge', await ev('LongDrive.game.ghost.charges') == 0)
+        check('unlocking storage does NOT award a charge (still just the unused starting charge)', await ev('LongDrive.game.ghost.charges') == 1)
         before = await ev('JSON.stringify(LongDrive.storage.data.career) + LongDrive.storage.data.stats.runs')
         await ev('LongDrive.game.hooks.over(LongDrive.game.result)')
         check('same run reported twice → counted once', await ev('JSON.stringify(LongDrive.storage.data.career) + LongDrive.storage.data.stats.runs') == before)
         await page.reload(); await page.wait_for_timeout(1500)
         check('storage 2 + career survive reload', await ev('LongDrive.storage.data.career.ghostCapacity') == 2 and await ev('LongDrive.storage.data.career.score') == car['score'])
         await page.keyboard.press('Space'); await page.wait_for_timeout(150)
-        check('next run: GHOST 0/2 (starts empty, storage 2)', await ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.capacity, LongDrive.game.ghost.energy]') == [0, 2, 0]
-              and await ev("document.querySelector('.ghost-label').innerText.replace(/\\s+/g,' ').trim()") == 'GHOST 0/2')
+        check('next run: GHOST 1/2 (one starting charge, storage 2)', await ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.capacity, LongDrive.game.ghost.energy]') == [1, 2, 0]
+              and await ev("document.querySelector('.ghost-label').innerText.replace(/\\s+/g,' ').trim()") == 'GHOST 1/2')
         sc = await ev('LongDrive.storage.data.career.score')
         await page.wait_for_timeout(800); await page.reload(); await page.wait_for_timeout(1500)
         check('reloading mid-run adds nothing to career', await ev('LongDrive.storage.data.career.score') == sc)
@@ -170,7 +172,7 @@ async def main():
         await page.reload(); await page.wait_for_timeout(1500)
         check('tampered save (storage 9) is clamped to 3 on load', await ev('LongDrive.storage.data.career.ghostCapacity') == 3)
         await page.keyboard.press('Space'); await page.wait_for_timeout(150)
-        check('and the run still starts with 0 charges', await ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.capacity]') == [0, 3])
+        check('and the run still starts with exactly one charge', await ev('[LongDrive.game.ghost.charges, LongDrive.game.ghost.capacity]') == [1, 3])
         # close the game first (leaving mid-run checkpoints the run, which rewrites the main copy)
         await page.goto(_BASE + 'manifest.webmanifest'); await page.wait_for_timeout(300)
         await ev("localStorage.removeItem('longdrive.save')"); await page.goto(BASE + '?debug=1'); await page.wait_for_timeout(1500)

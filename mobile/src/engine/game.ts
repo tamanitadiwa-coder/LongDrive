@@ -150,7 +150,8 @@ export function createGame(): Game {
     g.cam.x = g.cam.y = g.cam.vx = g.cam.vy = 0;
     g.result = null;
     const gh = g.ghost;
-    gh.charges = 0; // never replenished automatically: charges are earned in the run
+    // every run starts with CONFIG.ghost.startCharges (1); more are earned in the run
+    gh.charges = Math.min(ghcfg.startCharges, gh.capacity);
     gh.energy = 0;
     gh.earned = gh.wasted = 0;
     gh.active = false;

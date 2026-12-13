@@ -3,7 +3,7 @@
 // through the code. Distances are metres, speeds metres/second, times seconds.
 
 export const CONFIG = Object.freeze({
-  version: '0.8.0',
+  version: '0.8.1',
 
   loop: Object.freeze({
     stepHz: 60,          // fixed simulation rate (updates per second)
@@ -122,10 +122,12 @@ export const CONFIG = Object.freeze({
   }),
 
   // GHOST: a skill-earned emergency ability — the car turns ghostly and
-  // passes through traffic for a short time. Runs start with 0 charges and
-  // 0 energy; genuine near misses fill the meter (3, then 4, 5, 6 … — one
-  // more after each charge used) and a full meter stores 1 charge if there is room.
+  // passes through traffic for a short time. Every run starts with ONE charge
+  // (startCharges) and 0 energy; genuine near misses fill the meter (3, then
+  // 4, 5, 6 … — one more after each charge used) and a full meter stores
+  // 1 charge if there is room. The browser game and the mobile app share this.
   ghost: Object.freeze({
+    startCharges: 1,       // charges at the start of every run (never above storage)
     // Genuine near misses needed for the NEXT charge: 3 for the first Ghost,
     // then one more after each charge is used (consumed) in the run: 3, 4, 5, 6 …
     energyBase: 3,

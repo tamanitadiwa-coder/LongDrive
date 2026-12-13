@@ -13,6 +13,7 @@ import type { LaneSource } from '../engine/player';
 import { createGameScene } from './scene';
 import { gameArt, playerArt } from './assets';
 import type { VehicleType } from './sprites';
+import { recordFrame } from '../perf';
 
 interface Props {
   game: Game;
@@ -62,12 +63,14 @@ export function GameCanvas({ game, lanes, carId, paintHex, paused = false, onRea
     let alpha = 0;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
+      const t0 = performance.now();
       const l = live.current;
       if (l.paused) clock.reset();
       else alpha = clock.frame(now, (dt) => game.update(dt, l.lanes));
       const rec = Skia.PictureRecorder();
       scene.render(rec.beginRecording(bounds), alpha);
       picture.value = rec.finishRecordingAsPicture();
+      recordFrame(now, performance.now() - t0, game.traffic.cars.length);
       l.onFrame?.();
     };
     raf = requestAnimationFrame(tick);

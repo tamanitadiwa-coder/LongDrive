@@ -25,7 +25,7 @@ export type CarId = (typeof GARAGE.cars)[number]['id'];
 export interface SaveData {
   version: number;
   best: number;
-  settings: { sound: boolean; haptics: boolean };
+  settings: { sound: boolean; haptics: boolean; perfMeter: boolean };
   stats: { runs: number; nearMisses: number; bestCombo: number; abandoned: number };
   records: { bestDistance: number; bestNearMisses: number };
   career: { score: number; ghostCapacity: number; distance: number; lastRunId: string; lastLeftId: string };
@@ -51,7 +51,7 @@ export function defaults(): SaveData {
   return {
     version: SCHEMA,
     best: 0,
-    settings: { sound: true, haptics: true },
+    settings: { sound: true, haptics: true, perfMeter: false },
     stats: { runs: 0, nearMisses: 0, bestCombo: 0, abandoned: 0 },
     records: { bestDistance: 0, bestNearMisses: 0 },
     career: { score: 0, ghostCapacity: 1, distance: 0, lastRunId: '', lastLeftId: '' },
@@ -92,7 +92,7 @@ export function normalise(saved: unknown): SaveData {
   const out: SaveData = { ...saved, ...d } as SaveData; // unknown fields survive, known ones are rebuilt below
   out.best = num(saved.best);
   const s = isObj(saved.settings) ? saved.settings : {};
-  out.settings = { sound: s.sound !== false, haptics: s.haptics !== false };
+  out.settings = { sound: s.sound !== false, haptics: s.haptics !== false, perfMeter: s.perfMeter === true };
   const st = isObj(saved.stats) ? saved.stats : {};
   out.stats = { runs: num(st.runs), nearMisses: num(st.nearMisses), bestCombo: num(st.bestCombo), abandoned: num(st.abandoned) };
   const r = isObj(saved.records) ? saved.records : {};

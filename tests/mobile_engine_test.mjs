@@ -103,6 +103,20 @@ ok('config: GARAGE identical to js/config.js', JSON.stringify(MGARAGE) === JSON.
   ok('clock: a 5 s stall is capped (≤ 8 steps, backlog dropped)', steps === 8, String(steps));
 }
 
+// the five garage cars and the traffic categories never share artwork
+{
+  const garageSprites = MGARAGE.cars.map((c) => c.sprite);
+  const trafficTypes = Object.keys(VEHICLES).filter((t) => t !== 'player');
+  const playerSprites = ['player', 'veloce', 'furia', 'atlas', 'kestrel'];
+  ok('garage: exactly five player cars (Arrow, Veloce, Furia, Atlas, Kestrel GT)', MGARAGE.cars.length === 5 && JSON.stringify(garageSprites) === JSON.stringify(playerSprites), garageSprites.join());
+  ok('traffic: six categories (hatchback, sedan, coupé, SUV, van, truck), none of them a garage sprite',
+    JSON.stringify(trafficTypes.sort()) === JSON.stringify(['coupe', 'hatch', 'sedan', 'suv', 'truck', 'van']) && !trafficTypes.some((t) => garageSprites.includes(t)), trafficTypes.join());
+  const g = mGame(); g.view.resize(393, 852); g.attract(7); g.startRun(99, 'sep');
+  const seen = new Set();
+  for (let i = 0; i < 60 * 90 && g.mode === 'run'; i++) { g.update(1 / 60, null); for (const c of g.traffic.cars) seen.add(c.type); }
+  ok('traffic: 90 s of spawning never produces a garage car', seen.size > 0 && [...seen].every((t) => trafficTypes.includes(t)), [...seen].join());
+}
+
 // whole game: seeded runs with a dodging bot, through both engines
 {
   globalThis.performance ??= { now: () => Date.now() };

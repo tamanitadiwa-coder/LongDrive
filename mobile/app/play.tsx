@@ -17,6 +17,7 @@ import { recordAbandoned, recordRun, syncGhostCapacity, unlockByDistance } from 
 import { CARS, PAINTS, selectedLook, km } from '../src/garage/catalog';
 import { fire, haptics } from '../src/haptics';
 import { GhostButton, type GhostView } from '../src/ui/GhostButton';
+import { PerfMeter } from '../src/ui/PerfMeter';
 import { MenuButton } from '../src/ui/controls';
 import { caps, colors, fonts } from '../src/ui/theme';
 
@@ -138,6 +139,8 @@ export default function Play() {
           {hud.combo > 1 && <><Text style={styles.combo}>×{hud.combo}</Text><Text style={styles.comboLabel}>Combo</Text></>}
         </View>
       </View>
+
+      <PerfMeter top={insets.top + 58} />
 
       {popup && !over && (
         <Animated.Text key={popup.id} entering={FadeIn.duration(120)} exiting={FadeOut.duration(500)} style={[styles.popup, { top: insets.top + 96 }]} pointerEvents="none">

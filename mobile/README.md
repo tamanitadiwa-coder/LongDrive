@@ -4,6 +4,8 @@ The native LongDrive app: Expo SDK 58 · React Native 0.88 · TypeScript · Reac
 It lives only in `mobile/`. The browser game (repository root, GitHub Pages) and the
 Cloudflare Worker are separate and unchanged by anything in this folder.
 
+**Device testing: see [TESTING-ANDROID.md](TESTING-ANDROID.md)** (Expo Go, an installable APK, what to try, what to report, and the known performance risks).
+
 ## Run it on your Android phone (Expo Go)
 
 You need: Node.js 22 LTS (22.13 or newer) or 24 LTS on your laptop, and the **Expo Go**
@@ -60,7 +62,7 @@ Android development never waits for it.
 | --- | --- |
 | TAMANY.TECH opening on every launch (skippable after 1.7 s) | Implemented · **not yet seen on a phone** |
 | Main menu (Play, Garage, Ranking, Settings) over the real game world in attract mode | Implemented · rendered with the real Skia renderer in tests |
-| **The game:** traffic, fairness check, strict near misses, combo score, Ghost (0 charges at the start of a run, 3 near misses for the first charge, one more after each use, storage 1–3 by career score), crashes with slow motion, flash and camera kick, scenery zones, speed lines | Implemented · **step-for-step identical to the browser game** over 24 seeded runs (83 near misses, 17 Ghost uses), every result accepted by the server's run check |
+| **The game:** traffic, fairness check, strict near misses, combo score, Ghost (1 charge at the start of every run, 3 genuine near misses per earned charge, one more after each charge used, storage 1–3 by career score), crashes with slow motion, flash and camera kick, scenery zones, speed lines | Implemented · **step-for-step identical to the browser game** over 24 seeded runs (83 near misses, 17 Ghost uses), every result accepted by the server's run check |
 | HUD: score, best, combo, near-miss popup, Ghost button with charge ring, pause | Implemented |
 | Game over: score, best, distance, near misses, top combo, new best, Ghost storage and garage unlocks | Implemented |
 | Career: finished runs (once per run id), runs left from pause (distance only), unlocks — the browser game's rules | Implemented · unit tested |
@@ -114,12 +116,16 @@ node --no-warnings tests/mobile_engine_test.mjs   # engine parity with the brows
 node tools/sync-mobile-config.mjs --check         # config matches js/config.js
 ```
 
-## Decisions to confirm
+## Rules settled
 
-- **App ID** `tech.tamany.longdrive` (Android package and iOS bundle ID). It can be changed
-  freely until the first upload to Google Play or the App Store, never after.
-- **Ghost at the start of a run:** the brief says one charge, but the v0.8.0 code starts every
-  run with **0** charges (the first charge needs 3 genuine near misses). The mobile port follows
-  the code until you decide; it is one constant.
-- **Car names:** Coupé, Sedan, Hatchback, SUV, Van and Truck are the traffic types in v0.8.0.
-  The garage holds five player cars (Arrow, Veloce, Furia, Atlas, Kestrel GT) and the port keeps them.
+- **Ghost:** every run starts with **one** charge. Three genuine near misses earn the next one,
+  and each charge used raises that by one (3, 4, 5 …). Storage (1–3) grows with career score. One
+  setting, `CONFIG.ghost.startCharges` in `js/config.js`, drives the browser game (v0.8.1) and this app.
+- **Garage cars and traffic are separate:**
+  - The garage holds the five player cars, drawn from the player sprites (`player`, `veloce`,
+    `furia`, `atlas`, `kestrel`): Arrow, Veloce, Furia, Atlas and Kestrel GT.
+  - Traffic uses its own six categories: hatchback, sedan, coupé, SUV, van and truck.
+  - A test fails if the two ever share a sprite. The Arrow's save id is `coupe` for compatibility
+    with existing saves; it is drawn and named from its own player sprite, never the traffic coupé.
+- **App ID** `tech.tamany.longdrive` (Android package and iOS bundle ID). Can be changed until the
+  first store upload, never after.

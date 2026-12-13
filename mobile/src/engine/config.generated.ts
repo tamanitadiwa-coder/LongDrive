@@ -4,7 +4,7 @@
 // tests/run-all.sh fails if this file and js/config.js disagree.
 
 export const CONFIG = {
-  "version": "0.8.0",
+  "version": "0.8.1",
   "loop": {
     "stepHz": 60,
     "maxFrameSec": 0.25,
@@ -124,6 +124,7 @@ export const CONFIG = {
     "maxGapM": 1.8
   },
   "ghost": {
+    "startCharges": 1,
     "energyBase": 3,
     "energyStepPerUse": 1,
     "nearMissDuringGhost": false,

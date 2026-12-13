@@ -207,7 +207,7 @@ async def main():
                 await page.wait_for_timeout(700); await page.click('#btn-restart')   # restart after a crash
             await page.wait_for_timeout(700)
             st = await ev(CLEAN)
-            if not (st['c'] == 0 and st['e'] == 0 and not st['a'] and st['r'] == 0 and st['u'] == 0 and st['n'] == 3 and st['cap'] == cap and st['l'] == 0):
+            if not (st['c'] == 1 and st['e'] == 0 and not st['a'] and st['r'] == 0 and st['u'] == 0 and st['n'] == 3 and st['cap'] == cap and st['l'] == 0):
                 clean_fails.append((cycle, st))
             await ev('LongDrive.game.trafficEnabled = false; LongDrive.game.traffic.cars.length = 0')
             # earn a charge the real way: three genuine near misses
@@ -216,7 +216,7 @@ async def main():
             earned = await ev('LongDrive.game.ghost.charges')
             await page.keyboard.press('Shift'); await page.wait_for_timeout(250)
             works.append((earned, await ev('LongDrive.game.ghost.active'), await ev('LongDrive.audio.debugState().ghostHum')))
-        check('every new run / restart starts Ghost clean (0 charges, 0 energy, off, next charge 3 near misses, storage kept)', not clean_fails, str(clean_fails))
+        check('every new run / restart starts Ghost clean (1 starting charge, 0 energy, off, next charge 3 near misses, storage kept)', not clean_fails, str(clean_fails))
         check('Ghost earned (3 near misses) and activated in all 6 runs — new run, restarts from pause mid-Ghost, restarts after crashes',
               all(e == 1 and a and h for e, a, h in works), str(works))
         check('no page errors (Ghost)', not errs, '; '.join(errs))
