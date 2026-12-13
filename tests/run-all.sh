@@ -12,6 +12,7 @@ LONGDRIVE_WORKER=dist node tests/leaderboard_test.mjs > tests/out/leaderboard_di
 # TypeScript engine must give the browser game's exact results.
 node tools/sync-mobile-config.mjs --check > tests/out/mobile_config.log 2>&1 || fail=1; cat tests/out/mobile_config.log
 node --no-warnings tests/mobile_engine_test.mjs > tests/out/mobile_engine_test.log 2>&1 || fail=1; grep -E "^FAIL|passed" tests/out/mobile_engine_test.log
+node --no-warnings tests/mobile_client_test.mjs > tests/out/mobile_client_test.log 2>&1 || fail=1; grep -E "^FAIL|passed" tests/out/mobile_client_test.log
 [ -d mobile/node_modules ] && { (cd mobile && npx tsc --noEmit && npx jest --silent) > tests/out/mobile_jest.log 2>&1 || fail=1; grep -E "^Tests:|error TS" tests/out/mobile_jest.log; }
 [ -d backend/handles/node_modules ] && { node tests/live_test.mjs > tests/out/live_test.log 2>&1 || fail=1; grep -E "^FAIL|passed" tests/out/live_test.log; }
 for t in test_longdrive test_ghost test_gamepad test_vehicles test_audio test_soundtrack test_garage test_integration test_opening test_identity test_saves test_launch test_stage4 test_polish test_touch_save test_cloud test_sync test_online test_leaderboard; do
